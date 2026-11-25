@@ -1,0 +1,201 @@
+"""The single place where this app talks to the Rust marketplace middleware.
+
+Every request carries the site's middleware user ID and API secret:
+
+    X-User-Id: u-01
+    Authorization: Bearer <secret>
+
+The secret is read from Marketplace Middleware Settings on each call and is
+never logged or returned to the browser.
+
+Every request, successful or not, is recorded in Marketplace Request Log.
+
+A successful call returns {"request": ..., "status": ..., "response": ...}:
+the request as it was sent (secret masked) and the middleware's JSON answer.
+"""
+
+import json
+import time
+from urllib.parse import quote
+
+import frappe
+import requests
+from frappe import _
+from frappe.utils import date_diff, getdate
+
+SETTINGS = "Marketplace Middleware Settings"
+LOG = "Marketplace Request Log"
+# Longest response body kept in a log row, in characters.
+MAX_LOGGED_RESPONSE = 200_000
+MARKETPLACES = ("amazon", "flipkart", "shopify")
+MAX_RANGE_DAYS = 31
+
+
+def fetch_orders(marketplace: str, from_date, to_date):
+	"""Orders for one marketplace placed between two dates (inclusive)."""
+	marketplace = _clean_marketplace(marketplace)
+	if not from_date or not to_date:
+		frappe.throw(_("From Date and To Date are required."))
+	from_date, to_date = getdate(from_date), getdate(to_date)
+	if from_date > to_date:
+		frappe.throw(_("From Date cannot be after To Date."))
+	if date_diff(to_date, from_date) > MAX_RANGE_DAYS:
+		frappe.throw(_("Date range cannot exceed {0} days.").format(MAX_RANGE_DAYS))
+
+	return _get(
+		"/api/orders",
+		{
+			"marketplace": marketplace,
+			"from_date": from_date.isoformat(),
+			"to_date": to_date.isoformat(),
+		},
+		"Date Range",
+	)
+
+
+def fetch_order(marketplace: str, order_id: str):
+	"""One order from one marketplace, by the marketplace's order ID."""
+	marketplace = _clean_marketplace(marketplace)
+	order_id = (order_id or "").strip()
+	if not order_id:
+		frappe.throw(_("Order ID is required."))
+
+	# The order ID travels in the path; it is passed again only for the log.
+	return _get(
+		f"/api/orders/{quote(order_id, safe='')}",
+		{"marketplace": marketplace},
+		"Order ID",
+		order_id=order_id,
+	)
+
+
+def _clean_marketplace(marketplace: str) -> str:
+	marketplace = (marketplace or "").strip().lower()
+	if marketplace not in MARKETPLACES:
+		frappe.throw(_("Marketplace must be one of: {0}").format(", ".join(MARKETPLACES)))
+	return marketplace
+
+
+def _get(path: str, params: dict, request_type: str, order_id: str | None = None):
+	"""Send one request to the middleware and record it in Marketplace Request Log."""
+	settings = frappe.get_single(SETTINGS)
+	secret = settings.get_password("api_secret", raise_exception=False)
+	if not (settings.base_url and settings.user_id and secret):
+		frappe.throw(_("Set the URL, User ID and API Secret in {0} first.").format(SETTINGS))
+
+	headers = {
+		"X-User-Id": settings.user_id,
+		"Authorization": f"Bearer {secret}",
+		"Accept": "application/json",
+	}
+	# The copy that is shown and logged. The secret must never leave the server.
+	shown_headers = {**headers, "Authorization": "Bearer ********"}
+	url = settings.base_url + path
+	started = time.monotonic()
+	# What the log records about this request (not sent anywhere).
+	asked = {**params, "order_id": order_id}
+
+	try:
+		response = requests.get(
+			url,
+			params=params,
+			headers=headers,
+			timeout=settings.timeout_seconds or 30,
+			# Never follow a redirect: it could carry the secret to another host.
+			allow_redirects=False,
+		)
+	except requests.RequestException as error:
+		message = _("Could not reach the marketplace middleware. Try again later.")
+		_write_log(request_type, asked, url, shown_headers, started, error=f"{message} ({type(error).__name__})")
+		frappe.throw(message)
+
+	try:
+		data = response.json()
+	except ValueError:
+		data = None
+	sent_url = response.request.url
+
+	if response.status_code == 200 and data is not None:
+		_write_log(request_type, asked, sent_url, shown_headers, started, response, data)
+		return {
+			"request": {"method": "GET", "url": sent_url, "headers": shown_headers},
+			"status": response.status_code,
+			"response": data,
+		}
+
+	message = _error_message(response)
+	_write_log(request_type, asked, sent_url, shown_headers, started, response, data, message)
+	frappe.throw(message)
+
+
+def _error_message(response) -> str:
+	"""The message to show for a response that is not a usable 200."""
+	status = response.status_code
+	if status == 200:
+		return _("The marketplace middleware sent a response that is not JSON.")
+	if status == 401:
+		# Shown as a normal error, not a 401, so the user's own Frappe session is unaffected.
+		return _(
+			"The marketplace middleware rejected this site's credentials. Check the User ID and API Secret in {0}."
+		).format(SETTINGS)
+	# 404: the marketplace is not connected. 502: the marketplace itself
+	# (Amazon, Flipkart, Shopify) failed or refused. In both cases the
+	# middleware passes on the reason.
+	if status in (400, 404, 502):
+		fallback = {
+			404: _("Not found in the marketplace."),
+			502: _("The marketplace returned an error."),
+		}.get(status, _("The request was not valid."))
+		return _error_detail(response) or fallback
+	return _("The marketplace middleware returned an error (HTTP {0}).").format(status)
+
+
+def _write_log(request_type, asked, url, shown_headers, started, response=None, data=None, error=None):
+	"""Add one row to Marketplace Request Log. A logging problem never breaks the fetch."""
+	try:
+		if data is not None:
+			body = json.dumps(data, indent=1)
+		else:
+			body = response.text if response is not None else ""
+		if len(body) > MAX_LOGGED_RESPONSE:
+			body = body[:MAX_LOGGED_RESPONSE] + "\n... (cut: the response was longer than the log keeps)"
+		answer = data if isinstance(data, dict) else {}
+
+		frappe.get_doc(
+			{
+				"doctype": LOG,
+				"marketplace": asked.get("marketplace"),
+				"request_type": request_type,
+				"status": "Failed" if error else "Success",
+				# 0: the middleware could not be reached at all.
+				"status_code": response.status_code if response is not None else 0,
+				"requested_at": frappe.utils.now_datetime(),
+				"requested_by": frappe.session.user,
+				"duration_ms": int((time.monotonic() - started) * 1000),
+				"from_date": asked.get("from_date"),
+				"to_date": asked.get("to_date"),
+				"order_id": asked.get("order_id"),
+				"source": answer.get("source"),
+				"order_count": answer.get("count", 1 if answer.get("order") else 0),
+				"error": frappe.utils.strip_html(error) if error else None,
+				"method": "GET",
+				"url": url,
+				"request_headers": json.dumps(shown_headers, indent=1),
+				"response": body,
+			}
+		).insert(ignore_permissions=True)
+		# Saved straight away: a failed fetch raises an error afterwards, which
+		# would otherwise undo this row.
+		if not frappe.flags.in_test:
+			frappe.db.commit()
+	except Exception:
+		frappe.log_error(title="Could not write Marketplace Request Log")
+
+
+def _error_detail(response) -> str | None:
+	"""The middleware's own message, expected as {"error": "..."}."""
+	try:
+		detail = response.json().get("error")
+	except (ValueError, AttributeError):
+		return None
+	return frappe.utils.escape_html(detail) if isinstance(detail, str) and detail else None

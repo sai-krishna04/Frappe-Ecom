@@ -247,9 +247,9 @@ app_license = "mit"
 # Automatically update python controller files with type annotations for this app.
 # export_python_type_annotations = True
 
-# default_log_clearing_doctypes = {
-# 	"Logging DocType Name": 30  # days to retain logs
-# }
+# Marketplace Request Log rows are deleted after this many days
+# (changeable per site in Log Settings).
+default_log_clearing_doctypes = {"Marketplace Request Log": 30}
 
 # Translation
 # ------------
