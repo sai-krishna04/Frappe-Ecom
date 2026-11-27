@@ -5,9 +5,9 @@
 // The browser only talks to this site (oms.api.*). The middleware URL and API
 // secret stay on the server, in Marketplace Middleware Settings.
 //
-// The middleware returns orders in each marketplace's own format. NORMALIZERS
-// (bottom of this file) turn each format into one common shape for display;
-// the untouched order is always available under "Raw JSON".
+// The middleware returns every marketplace's orders in one common format.
+// from_common (bottom of this file) turns it into the shape this page draws;
+// the order exactly as the marketplace sent it stays under "Raw JSON".
 
 const MARKETPLACES = [
 	{ value: "amazon", label: "Amazon" },
@@ -225,9 +225,12 @@ class MarketplaceOrders {
 
 	show_orders(data, args, elapsed_ms) {
 		const response = data.response || {};
-		const normalize = NORMALIZERS[response.marketplace] || NORMALIZERS[args.marketplace];
-		const raw_orders = response.orders || (response.order ? [response.order] : []);
-		this.orders = raw_orders.map((raw, index) => ({ ...normalize(raw), raw, index }));
+		const list = response.orders || (response.order ? [response.order] : []);
+		this.orders = list.map((order, index) => ({
+			...from_common(order),
+			raw: order.raw === undefined ? order : order.raw,
+			index,
+		}));
 		this.orders.sort((a, b) => (b.time || 0) - (a.time || 0));
 		this.shown = PAGE_SIZE;
 		this.data = data;
@@ -567,8 +570,18 @@ function error_text(r) {
 	return __("The request did not complete. Check your connection and try again.");
 }
 
-// ---------------------------------------------------------------- normalizers
-// Each takes one order exactly as the marketplace sent it and returns:
+// ------------------------------------------------------------ common format
+// The middleware's common order (see the middleware's src/marketplace/order.rs):
+//   { marketplace, order_id, status, marketplace_status, payment_status,
+//     payment_method, ordered_at, updated_at, cancelled_at, customer, ship_to,
+//     currency, subtotal, discount, shipping, tax, total,
+//     items: [{ sku, title, quantity, unit_price, line_total, status }],
+//     fulfillment: { channel, fulfilled_by, service_level, dispatch_after,
+//                    ship_by, deliver_by },
+//     shipments: [{ shipment_id, carrier, tracking_number, status }],
+//     programs, raw }
+// Amounts are decimal text in `currency`; times are UTC.
+// from_common returns what this page draws:
 //   { id, date, status, customer, items: [{ title, sku, qty, amount }],
 //     total, facts: [[label, value]], units, time, search }
 
@@ -576,7 +589,6 @@ function to_money(amount, currency) {
 	const number = parseFloat(amount);
 	return isNaN(number) ? null : { amount: number, currency: currency || "" };
 }
-const amazon_money = (m) => (m ? to_money(m.amount, m.currencyCode) : null);
 const join = (parts, separator = ", ") => parts.filter(Boolean).join(separator);
 
 function finish(order) {
@@ -595,100 +607,57 @@ function finish(order) {
 	return order;
 }
 
-const NORMALIZERS = {
-	// Amazon Orders API 2026-01-01.
-	amazon(o) {
-		const fulfillment = o.fulfillment || {};
-		const address = (o.recipient || {}).deliveryAddress || {};
-		const channel = o.salesChannel || {};
-		const packages = (o.packages || []).map((p) =>
-			join([p.carrier, p.trackingNumber, pretty((p.packageStatus || {}).detailedStatus || (p.packageStatus || {}).status)], " · ")
-		);
-		return finish({
-			id: o.orderId,
-			date: o.createdTime,
-			status: fulfillment.fulfillmentStatus,
-			customer: (o.buyer || {}).buyerName || address.name,
-			items: (o.orderItems || []).map((item) => {
-				const product = item.product || {};
-				return {
-					title: product.title,
-					sku: product.sellerSku,
-					qty: item.quantityOrdered,
-					amount:
-						amazon_money((item.proceeds || {}).proceedsTotal) ||
-						amazon_money((product.price || {}).unitPrice),
-				};
-			}),
-			total: amazon_money((o.proceeds || {}).grandTotal),
-			facts: [
-				[__("Channel"), channel.marketplaceName || channel.channelName],
-				[__("Fulfilled by"), pretty(fulfillment.fulfilledBy)],
-				[__("Service level"), pretty(fulfillment.fulfillmentServiceLevel)],
-				[__("Ship by"), format_datetime((fulfillment.shipByWindow || {}).latestDateTime)],
-				[__("Deliver by"), format_datetime((fulfillment.deliverByWindow || {}).latestDateTime)],
-				[__("Ship to"), join([address.city, address.stateOrRegion, address.postalCode, address.countryCode])],
-				[__("Packages"), packages.join("\n")],
-				[__("Programs"), (o.programs || []).map(pretty).join(", ")],
-				[__("Last updated"), format_datetime(o.lastUpdatedTime)],
-			],
-		});
-	},
-
-	// Flipkart Shipments API v3. A date-range fetch gives one shipment per
-	// row; a fetch by order ID gives { orderId, shipments: [...] }.
-	flipkart(o) {
-		const shipments = Array.isArray(o.shipments) ? o.shipments : [o];
-		const lines = shipments.flatMap((s) => s.orderItems || []);
-		const first = lines[0] || {};
-		const items = lines.map((line) => ({
-			title: line.title,
-			sku: line.sku,
-			qty: line.quantity,
-			amount: to_money((line.priceComponents || {}).totalPrice, "INR"),
-		}));
-		const priced = items.filter((item) => item.amount);
-		return finish({
-			id: o.orderId || first.orderId || (shipments[0] || {}).shipmentId,
-			date: first.orderDate,
-			status: first.status,
-			customer: "",
-			items,
-			total: priced.length
-				? to_money(priced.reduce((sum, item) => sum + item.amount.amount, 0), "INR")
-				: null,
-			facts: [
-				[__("Shipment ID"), shipments.map((s) => s.shipmentId).filter(Boolean).join("\n")],
-				[__("Payment"), pretty(first.paymentType)],
-				[__("Shipment type"), pretty((shipments[0] || {}).shipmentType)],
-				[__("Dispatch after"), format_datetime((shipments[0] || {}).dispatchAfterDate)],
-				[__("Dispatch by"), format_datetime((shipments[0] || {}).dispatchByDate)],
-				[__("Last updated"), format_datetime((shipments[0] || {}).updatedAt)],
-			],
-		});
-	},
-
-	// Shopify Admin GraphQL: the fields asked for in the middleware's query.
-	shopify(o) {
-		const shop_money = (o.totalPriceSet || {}).shopMoney || {};
-		return finish({
-			id: o.name,
-			date: o.createdAt,
-			status: o.cancelledAt ? "CANCELLED" : o.displayFulfillmentStatus,
-			customer: "",
-			items: ((o.lineItems || {}).nodes || []).map((line) => ({
-				title: line.name,
-				sku: line.sku,
-				qty: line.quantity,
-				amount: null,
-			})),
-			total: to_money(shop_money.amount, shop_money.currencyCode || o.currencyCode),
-			facts: [
-				[__("Payment"), pretty(o.displayFinancialStatus)],
-				[__("Fulfillment"), pretty(o.displayFulfillmentStatus)],
-				[__("Cancelled"), format_datetime(o.cancelledAt)],
-				[__("Last updated"), format_datetime(o.updatedAt)],
-			],
-		});
-	},
-};
+function from_common(o) {
+	const money = (amount) => to_money(amount, o.currency);
+	const money_text = (amount) => (money(amount) ? format_money(money(amount)) : "");
+	const fulfillment = o.fulfillment || {};
+	const to = o.ship_to || {};
+	// Shopify IDs ("gid://shopify/...") mean nothing to a person: not shown.
+	const readable_id = (id) => (id && !id.startsWith("gid://") ? id : "");
+	const shipments = (o.shipments || []).map((s) =>
+		join([s.carrier, s.tracking_number, s.tracking_number ? "" : readable_id(s.shipment_id), pretty(s.status)], " · ")
+	);
+	// A warehouse by name and town where known, else by its ID (Flipkart).
+	const ship_from = (o.ship_from || []).map(
+		(l) =>
+			// A trailing comma in the name ("4/1, 3rd Street,") would double up.
+			join([(l.name || "").replace(/[,\s]+$/, ""), l.city, l.state, l.postal_code, l.country]) ||
+			readable_id(l.location_id)
+	);
+	return finish({
+		id: o.order_id,
+		date: o.ordered_at,
+		// The marketplace's own words, as before ("Ready to dispatch").
+		status: o.marketplace_status || o.status,
+		customer: o.customer || "",
+		items: (o.items || []).map((item) => ({
+			title: item.title,
+			sku: item.sku,
+			qty: item.quantity,
+			amount: money(item.line_total) || money(item.unit_price),
+		})),
+		total: money(o.total),
+		facts: [
+			[__("Status"), pretty(o.status)],
+			// Who placed it, when that is not who it goes to (a gift).
+			[__("Ordered by"), o.account_name && o.account_name !== o.customer ? o.account_name : ""],
+			[__("Channel"), fulfillment.channel],
+			[__("Payment"), join([pretty(o.payment_status), (o.payment_method || "").toUpperCase()], " · ")],
+			[__("Fulfilled by"), pretty(fulfillment.fulfilled_by)],
+			[__("Service level"), pretty(fulfillment.service_level)],
+			[__("Dispatch after"), format_datetime(fulfillment.dispatch_after)],
+			[__("Ship by"), format_datetime(fulfillment.ship_by)],
+			[__("Deliver by"), format_datetime(fulfillment.deliver_by)],
+			[__("Ship from"), ship_from.filter(Boolean).join("\n")],
+			[__("Ship to"), join([to.city, to.state, to.postal_code, to.country])],
+			[__("Shipments"), shipments.join("\n")],
+			[__("Subtotal"), money_text(o.subtotal)],
+			[__("Discount"), money_text(o.discount)],
+			[__("Shipping"), money_text(o.shipping)],
+			[__("Tax"), money_text(o.tax)],
+			[__("Programs"), (o.programs || []).map(pretty).join(", ")],
+			[__("Cancelled"), format_datetime(o.cancelled_at)],
+			[__("Last updated"), format_datetime(o.updated_at)],
+		],
+	});
+}
