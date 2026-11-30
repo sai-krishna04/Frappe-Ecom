@@ -335,6 +335,19 @@
 .mo-items th + th {
 	padding-left: 16px;
 }
+.mo-item {
+	display: flex;
+	gap: 10px;
+	align-items: flex-start;
+}
+.mo-thumb {
+	width: 40px;
+	height: 40px;
+	flex: none;
+	object-fit: cover;
+	border-radius: var(--border-radius-sm, 4px);
+	border: 1px solid var(--border-color);
+}
 .mo-facts {
 	display: grid;
 	grid-template-columns: max-content minmax(0, 1fr);
