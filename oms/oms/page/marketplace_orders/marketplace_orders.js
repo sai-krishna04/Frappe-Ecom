@@ -18,6 +18,7 @@ const PRESETS = [
 	{ label: __("Today"), days: 0 },
 	{ label: __("Last 7 days"), days: 6 },
 	{ label: __("Last 30 days"), days: 29 },
+	{ label: __("Last 60 days"), days: 59 },
 ];
 // Rows drawn at once; "Show more" adds another batch.
 const PAGE_SIZE = 100;
