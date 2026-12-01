@@ -28,7 +28,7 @@ LOG = "Marketplace Request Log"
 # Longest response body kept in a log row, in characters.
 MAX_LOGGED_RESPONSE = 200_000
 MARKETPLACES = ("amazon", "flipkart", "shopify")
-MAX_RANGE_DAYS = 31
+MAX_RANGE_DAYS = 60
 
 
 def fetch_orders(marketplace: str, from_date, to_date):
