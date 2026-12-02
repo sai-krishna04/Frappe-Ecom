@@ -6,7 +6,7 @@
 // secret stay on the server, in Marketplace Middleware Settings.
 //
 // The middleware returns every marketplace's orders in one common format.
-// from_common (bottom of this file) turns it into the shape this page draws;
+// from_summary (bottom of this file) turns it into the shape this page draws;
 // the order exactly as the marketplace sent it stays under "Raw JSON".
 
 const MARKETPLACES = [
@@ -228,7 +228,7 @@ class MarketplaceOrders {
 		const response = data.response || {};
 		const list = response.orders || (response.order ? [response.order] : []);
 		this.orders = list.map((order, index) => ({
-			...from_common(order),
+			...from_summary(order),
 			raw: order.raw === undefined ? order : order.raw,
 			index,
 		}));
@@ -464,21 +464,37 @@ function row_html(order) {
 }
 
 function detail_html(order) {
+	const dash = '<span class="mo-sub">—</span>';
+	const cell = (value) => (value === null || value === undefined || value === "" ? dash : esc(value));
+	const money_cell = (money) => (money ? esc(format_money(money)) : dash);
 	const items = order.items
 		.map(
 			(item) => `<tr>
+				<td class="mo-num">${cell(item.serial)}</td>
 				<td>
 					<div class="mo-item">
 						${item.image ? `<img class="mo-thumb" src="${esc(item.image)}" alt="" loading="lazy">` : ""}
 						<div>
 							<div>${esc(item.title || "—")}</div>
-							${item.sku ? `<div class="mo-sub mo-mono">${esc(item.sku)}</div>` : ""}
-							${item.details ? `<div class="mo-sub">${esc(item.details)}</div>` : ""}
+							<div class="mo-sub mo-mono">${esc(join([item.sku ? `SKU ${item.sku}` : "", item.item_id ? `ID ${item.item_id}` : ""], " · ") || "—")}</div>
 						</div>
 					</div>
 				</td>
-				<td class="mo-num">${esc(item.qty)}</td>
-				<td class="mo-num mo-nowrap">${esc(format_money(item.amount))}</td>
+				<td>${cell(item.uom)}</td>
+				<td class="mo-num">${cell(item.qty)}</td>
+				<td class="mo-num mo-nowrap">${money_cell(item.price)}</td>
+				<td class="mo-num mo-nowrap">${money_cell(item.tax)}</td>
+			</tr>`
+		)
+		.join("");
+	const transactions = order.transactions
+		.map(
+			(t) => `<tr>
+				<td>${cell(t.type)}</td>
+				<td>${cell(t.method)}</td>
+				<td>${t.status ? status_pill(t.status) : dash}</td>
+				<td class="mo-nowrap">${cell(format_datetime(t.date))}</td>
+				<td class="mo-num mo-nowrap">${money_cell(t.amount)}</td>
 			</tr>`
 		)
 		.join("");
@@ -492,8 +508,19 @@ function detail_html(order) {
 			<div>
 				<h6>${__("Items")}</h6>
 				<table class="mo-items">
-					<thead><tr><th>${__("Item")}</th><th class="mo-num">${__("Qty")}</th><th class="mo-num">${__("Amount")}</th></tr></thead>
-					<tbody>${items || `<tr><td colspan="3" class="mo-sub">${__("No items in this order.")}</td></tr>`}</tbody>
+					<thead><tr>
+						<th class="mo-num">#</th><th>${__("Item")}</th><th>${__("UOM")}</th>
+						<th class="mo-num">${__("Qty")}</th><th class="mo-num">${__("Price")}</th><th class="mo-num">${__("Tax")}</th>
+					</tr></thead>
+					<tbody>${items || `<tr><td colspan="6" class="mo-sub">${__("No items in this order.")}</td></tr>`}</tbody>
+				</table>
+				<h6>${__("Transactions")}</h6>
+				<table class="mo-items">
+					<thead><tr>
+						<th>${__("Type")}</th><th>${__("Method")}</th><th>${__("Status")}</th>
+						<th>${__("Date")}</th><th class="mo-num">${__("Amount")}</th>
+					</tr></thead>
+					<tbody>${transactions || `<tr><td colspan="5" class="mo-sub">${__("No transactions.")}</td></tr>`}</tbody>
 				</table>
 			</div>
 			<div>
@@ -577,14 +604,17 @@ function error_text(r) {
 	return __("The request did not complete. Check your connection and try again.");
 }
 
-// ------------------------------------------------------------ common format
-// The middleware answers every marketplace in one common order format (see
-// the middleware's src/marketplace/order.rs): the same fields whether the
-// order came from Amazon, Flipkart or Shopify, null where a marketplace has
-// no such data. Amounts are decimal text in `currency`; times are UTC.
-// from_common returns what this page draws:
-//   { id, date, status, customer, items: [{ title, sku, qty, amount, image,
-//     details }], total, facts: [[label, value]], units, time, search }
+// ------------------------------------------------------------ order format
+// The middleware answers every marketplace in one short order format (see the
+// middleware's src/marketplace/summary.rs), the same fields for Amazon,
+// Flipkart and Shopify, null where the marketplace sent nothing:
+//   order_id, ordered_at, status, customer_name, phone, address,
+//   currency, total_amount, total_tax,
+//   items: [{ serial_no, item_id, sku, name, uom, quantity, unit_price, tax, image_url }],
+//   transactions: [{ transaction_id, type, amount, method, status, date }]
+// Amounts are decimal text in `currency`; times are UTC.
+// from_summary returns what this page draws:
+//   { id, date, status, customer, items: [...], total, transactions, facts, units, time, search }
 
 function to_money(amount, currency) {
 	const number = parseFloat(amount);
@@ -608,140 +638,56 @@ function finish(order) {
 	return order;
 }
 
-function from_common(o) {
+function from_summary(o) {
 	const money = (amount) => to_money(amount, o.currency);
 	const money_text = (amount) => (money(amount) ? format_money(money(amount)) : "");
-	const fulfillment = o.fulfillment || {};
-	const to = o.ship_to || {};
-	// Shopify IDs ("gid://shopify/...") mean nothing to a person: not shown.
-	const readable_id = (id) => (id && !id.startsWith("gid://") ? id : "");
-	const percent = (rate) => (rate || rate === 0 ? `${rate}%` : "");
-	const lines = (list, fn) => (list || []).map(fn).filter(Boolean).join("\n");
-
-	const shipments = lines(o.shipments, (s) =>
-		join(
-			[
-				s.name || (s.tracking_number ? "" : readable_id(s.shipment_id)),
-				s.carrier,
-				s.service,
-				s.tracking_number,
-				pretty(s.status),
-				s.delivered_at
-					? __("delivered {0}", [format_datetime(s.delivered_at)])
-					: s.shipped_at
-					? __("shipped {0}", [format_datetime(s.shipped_at)])
-					: "",
-			],
-			" · "
-		)
+	// Shopify IDs ("gid://shopify/...") mean nothing to a person: only the number.
+	const readable_id = (id) => (id ? String(id).replace(/^gid:\/\/shopify\/\w+\//, "") : "");
+	const a = o.address || {};
+	const address = join(
+		[
+			join([a.line1, a.line2, a.line3]),
+			a.landmark,
+			join([a.district, a.city]),
+			join([a.state, a.postal_code], " "),
+			a.country,
+		],
+		"\n"
 	);
-	// A warehouse by name and town where known, else by its ID (Flipkart).
-	const ship_from = lines(
-		o.ship_from,
-		(l) =>
-			// A trailing comma in the name ("4/1, 3rd Street,") would double up.
-			join([(l.name || "").replace(/[,\s]+$/, ""), l.city, l.state, l.postal_code, l.country]) ||
-			readable_id(l.location_id)
-	);
-	const address = (a) =>
-		a
-			? join(
-					[
-						a.name,
-						a.company,
-						join([a.line1, a.line2, a.line3]),
-						a.landmark,
-						join([a.district, a.city, a.state, a.postal_code, a.country]),
-						a.phone,
-					],
-					"\n"
-			  )
-			: "";
-	const shipping_address = address(o.shipping_address) || join([to.city, to.state, to.postal_code, to.country]);
-	const billing_address = address(o.billing_address);
-	const discounts = lines(o.discounts, (d) =>
-		join([d.code || d.title, pretty(d.kind), money_text(d.amount) || percent(d.percentage)], " · ")
-	);
-	const taxes = lines(o.tax_lines, (t) => join([t.title, percent(t.rate_percent), money_text(t.amount)], " · "));
-	const shipping_lines = lines(o.shipping_lines, (l) =>
-		join([l.title, l.carrier, money_text(l.discounted_price || l.price)], " · ")
-	);
-	const refunds = lines(o.refunds, (r) => join([format_datetime(r.refunded_at), money_text(r.amount), r.note], " · "));
-	const invoice = o.invoice ? join([o.invoice.number, format_date(o.invoice.date)], " · ") : "";
-	const attributes = lines(o.attributes, (a) => join([pretty(a.name), a.value], ": "));
 
 	return finish({
 		id: o.order_id,
 		date: o.ordered_at,
-		// The marketplace's own words, as before ("Ready to dispatch").
-		status: o.marketplace_status || o.status,
-		customer: o.customer || "",
+		status: o.status,
+		customer: o.customer_name || "",
 		items: (o.items || []).map((item) => ({
-			title: item.title,
+			serial: item.serial_no,
+			title: item.name,
 			sku: item.sku,
+			item_id: readable_id(item.item_id),
+			uom: item.uom,
 			qty: item.quantity,
-			amount: money(item.line_total) || money(item.unit_price),
+			price: money(item.unit_price),
+			tax: money(item.tax),
 			// Only web addresses; anything else is not shown.
 			image: /^https:\/\//.test(item.image_url || "") ? item.image_url : "",
-			details: join(
-				[
-					item.variant && !(item.title || "").includes(item.variant) ? item.variant : "",
-					item.vendor,
-					readable_id(item.listing_id),
-					readable_id(item.product_id),
-					item.hsn_code ? `HSN ${item.hsn_code}` : "",
-					item.condition ? pretty(item.condition) : "",
-					item.unit_price ? __("{0} each", [money_text(item.unit_price)]) : "",
-					item.discount && parseFloat(item.discount) ? __("discount {0}", [money_text(item.discount)]) : "",
-					item.tax && parseFloat(item.tax) ? __("tax {0}", [money_text(item.tax)]) : "",
-					item.fulfilled_quantity != null && item.fulfilled_quantity !== item.quantity
-						? __("{0} shipped", [item.fulfilled_quantity])
-						: "",
-					item.status && item.status !== o.marketplace_status ? pretty(item.status) : "",
-					item.cancel_reason ? pretty(item.cancel_reason) : "",
-					item.gift_message ? __("Gift: {0}", [item.gift_message]) : "",
-				],
-				" · "
-			),
 		})),
-		total: money(o.total),
+		total: money(o.total_amount),
+		transactions: (o.transactions || []).map((t) => ({
+			type: pretty(t.type),
+			amount: money(t.amount),
+			method: t.method,
+			status: t.status,
+			date: t.date,
+			id: readable_id(t.transaction_id),
+		})),
 		facts: [
-			[__("Status"), join([pretty(o.status), o.test ? __("Test order") : ""], " · ")],
-			// Who placed it, when that is not who it goes to (a gift).
-			[__("Ordered by"), o.account_name && o.account_name !== o.customer ? o.account_name : ""],
-			[__("Email"), o.email],
+			[__("Status"), pretty(o.status)],
+			[__("Customer"), o.customer_name],
 			[__("Phone"), o.phone],
-			[__("Buyer tax ID"), o.buyer_tax_id],
-			[__("Channel"), fulfillment.channel],
-			[__("Payment"), join([pretty(o.payment_status), (o.payment_method || "").toUpperCase()], " · ")],
-			[__("Paid with"), (o.payment_methods || []).join(", ")],
-			[__("Fulfilled by"), pretty(fulfillment.fulfilled_by)],
-			[__("Service level"), pretty(fulfillment.service_level)],
-			[__("Shipping method"), shipping_lines],
-			[__("Dispatch after"), format_datetime(fulfillment.dispatch_after)],
-			[__("Ship by"), format_datetime(fulfillment.ship_by)],
-			[__("Deliver by"), format_datetime(fulfillment.deliver_by)],
-			[__("Ship from"), ship_from],
-			[__("Ship to"), shipping_address],
-			// Only when it is not the same as the delivery address.
-			[__("Bill to"), billing_address && billing_address !== address(o.shipping_address) ? billing_address : ""],
-			[__("Shipments"), shipments],
-			[__("Subtotal"), money_text(o.subtotal)],
-			[__("Discount"), money_text(o.discount)],
-			[__("Discounts"), discounts],
-			[__("Shipping"), money_text(o.shipping)],
-			[__("Tax"), join([money_text(o.tax), o.taxes_included ? __("included in prices") : ""], " · ")],
-			[__("Taxes"), taxes],
-			[__("Refunded"), parseFloat(o.refunded) ? money_text(o.refunded) : ""],
-			[__("Refunds"), refunds],
-			[__("Invoice"), invoice],
-			[__("Programs"), (o.programs || []).map(pretty).join(", ")],
-			[__("Tags"), (o.tags || []).join(", ")],
-			[__("Note"), o.note],
-			[__("Other details"), attributes],
-			[__("Cancelled"), join([format_datetime(o.cancelled_at), pretty(o.cancel_reason)], " · ")],
-			[__("Closed"), format_datetime(o.closed_at)],
-			[__("Last updated"), format_datetime(o.updated_at)],
+			[__("Address"), address],
+			[__("Total tax"), money_text(o.total_tax)],
+			[__("Total amount"), money_text(o.total_amount)],
 		],
 	});
 }

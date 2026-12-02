@@ -131,7 +131,7 @@ def sync_marketplace(marketplace: str, full: bool = False) -> dict:
 	while window_start <= last_day:
 		window_end = min(getdate(add_days(window_start, WINDOW_DAYS - 1)), last_day)
 		try:
-			answer = middleware_client.fetch_orders(code, window_start, window_end)["response"]
+			answer = middleware_client.fetch_orders(code, window_start, window_end, view="full")["response"]
 		except Exception as exc:
 			frappe.db.rollback()
 			error = _plain(exc)

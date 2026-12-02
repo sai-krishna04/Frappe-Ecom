@@ -31,8 +31,11 @@ MARKETPLACES = ("amazon", "flipkart", "shopify")
 MAX_RANGE_DAYS = 60
 
 
-def fetch_orders(marketplace: str, from_date, to_date):
-	"""Orders for one marketplace placed between two dates (inclusive)."""
+def fetch_orders(marketplace: str, from_date, to_date, view: str | None = None):
+	"""Orders for one marketplace placed between two dates (inclusive).
+
+	`view`: None or "summary" for the short order format, "full" for every
+	field (raw marketplace order included)."""
 	marketplace = _clean_marketplace(marketplace)
 	if not from_date or not to_date:
 		frappe.throw(_("From Date and To Date are required."))
@@ -48,13 +51,15 @@ def fetch_orders(marketplace: str, from_date, to_date):
 			"marketplace": marketplace,
 			"from_date": from_date.isoformat(),
 			"to_date": to_date.isoformat(),
+			**_view(view),
 		},
 		"Date Range",
 	)
 
 
-def fetch_order(marketplace: str, order_id: str):
-	"""One order from one marketplace, by the marketplace's order ID."""
+def fetch_order(marketplace: str, order_id: str, view: str | None = None):
+	"""One order from one marketplace, by the marketplace's order ID (see
+	fetch_orders for `view`)."""
 	marketplace = _clean_marketplace(marketplace)
 	order_id = (order_id or "").strip()
 	if not order_id:
@@ -63,10 +68,18 @@ def fetch_order(marketplace: str, order_id: str):
 	# The order ID travels in the path; it is passed again only for the log.
 	return _get(
 		f"/api/orders/{quote(order_id, safe='')}",
-		{"marketplace": marketplace},
+		{"marketplace": marketplace, **_view(view)},
 		"Order ID",
 		order_id=order_id,
 	)
+
+
+def _view(view: str | None) -> dict:
+	if view in (None, "", "summary"):
+		return {}
+	if view == "full":
+		return {"view": "full"}
+	frappe.throw(_("View must be summary or full."))
 
 
 def _clean_marketplace(marketplace: str) -> str:
