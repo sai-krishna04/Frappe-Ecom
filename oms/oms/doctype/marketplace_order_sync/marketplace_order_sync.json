@@ -1,0 +1,72 @@
+{
+ "actions": [],
+ "creation": "2026-12-02 12:00:00.000000",
+ "description": "Settings and status of the background order sync.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "enable_sync",
+  "recent_days",
+  "recheck_days",
+  "section_channels",
+  "channels"
+ ],
+ "fields": [
+  {
+   "default": "1",
+   "description": "Fetch orders from the marketplaces in the background and store them in Marketplace Order.",
+   "fieldname": "enable_sync",
+   "fieldtype": "Check",
+   "label": "Enable Order Sync"
+  },
+  {
+   "default": "2",
+   "description": "Every 15 minutes, orders placed in this many days (today included) are fetched.",
+   "fieldname": "recent_days",
+   "fieldtype": "Int",
+   "label": "Recent Sync: Days"
+  },
+  {
+   "default": "30",
+   "description": "Once a day, orders placed in this many days are fetched again to catch status changes (shipped, delivered, cancelled, returned). At most 60.",
+   "fieldname": "recheck_days",
+   "fieldtype": "Int",
+   "label": "Daily Re-check: Days"
+  },
+  {
+   "fieldname": "section_channels",
+   "fieldtype": "Section Break",
+   "label": "Marketplaces"
+  },
+  {
+   "fieldname": "channels",
+   "fieldtype": "Table",
+   "label": "Marketplaces",
+   "options": "Marketplace Sync Channel"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-02 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Oms",
+ "name": "Marketplace Order Sync",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

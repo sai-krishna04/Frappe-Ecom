@@ -149,6 +149,15 @@ app_license = "mit"
 # Scheduled Tasks
 # ---------------
 
+scheduler_events = {
+	"cron": {
+		# Orders placed in the last few days, every 15 minutes.
+		"*/15 * * * *": ["oms.order_sync.sync_recent"],
+		# The last 30 days again, to catch status changes, at 02:30 every day.
+		"30 2 * * *": ["oms.order_sync.sync_recheck"],
+	},
+}
+
 # scheduler_events = {
 # 	"all": [
 # 		"oms.tasks.all"
