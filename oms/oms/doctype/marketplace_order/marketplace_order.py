@@ -6,8 +6,18 @@ import re
 from frappe.model.document import Document
 
 
+def order_name(marketplace: str | None, seller_id: str | None, order_id: str | None) -> str:
+	"""AMAZON-A20Z5SWVBVGY72-171-5945215-2998703, SHOPIFY-4967a2-2-1001,
+	FLIPKART-<seller>-OD123...: marketplace, seller ID and order ID. Without a
+	seller ID: AMAZON-171-5945215-2998703."""
+
+	def safe(text):
+		return re.sub(r"[^A-Za-z0-9_.-]+", "-", text or "").strip("-")
+
+	parts = [(marketplace or "").upper(), safe(seller_id), safe(order_id)]
+	return "-".join(part for part in parts if part)
+
+
 class MarketplaceOrder(Document):
 	def autoname(self):
-		# AMAZON-408-9556995-5741110, SHOPIFY-1001, FLIPKART-OD12345...
-		order_id = re.sub(r"[^A-Za-z0-9_.-]+", "-", self.order_id or "").strip("-")
-		self.name = f"{(self.marketplace or '').upper()}-{order_id}"
+		self.name = order_name(self.marketplace, self.seller_id, self.order_id)

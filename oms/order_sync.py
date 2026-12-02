@@ -372,7 +372,18 @@ def store_order(order: dict) -> str:
 	doc.set("items", items)
 	doc.last_synced_at = now_datetime()
 	doc.save(ignore_permissions=True)
+	_rename_if_needed(doc)
 	return "updated"
+
+
+def _rename_if_needed(doc):
+	"""Give an order stored under an older name (before the seller ID was in
+	the name) its current one. Its history moves along."""
+	from oms.oms.doctype.marketplace_order.marketplace_order import order_name
+
+	wanted = order_name(doc.marketplace, doc.seller_id, doc.order_id)
+	if wanted != doc.name and not frappe.db.exists(ORDER, wanted):
+		frappe.rename_doc(ORDER, doc.name, wanted, force=True, show_alert=False)
 
 
 def order_values(order: dict) -> tuple[dict, list[dict]]:
@@ -390,6 +401,7 @@ def order_values(order: dict) -> tuple[dict, list[dict]]:
 
 	values = {
 		"marketplace": MARKETPLACES[code],
+		"seller_id": order.get("seller_id"),
 		"order_id": order_id,
 		"marketplace_order_id": internal_id,
 		# Shopify's internal ID never changes; elsewhere the order ID is the ID.
