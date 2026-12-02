@@ -12,7 +12,10 @@
   "last_full_sync_at",
   "last_status",
   "last_result",
-  "last_error"
+  "last_error",
+  "import_status",
+  "imported_until",
+  "import_result"
  ],
  "fields": [
   {
@@ -69,12 +72,34 @@
    "fieldtype": "Small Text",
    "label": "Last Error",
    "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "import_status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Past Orders Import",
+   "options": "\nRunning\nDone\nFailed",
+   "read_only": 1
+  },
+  {
+   "description": "Past orders are stored up to this date; a stopped import continues from the next day.",
+   "fieldname": "imported_until",
+   "fieldtype": "Date",
+   "label": "Imported Up To",
+   "read_only": 1
+  },
+  {
+   "fieldname": "import_result",
+   "fieldtype": "Small Text",
+   "label": "Import Result",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-12-02 12:00:00.000000",
+ "modified": "2026-12-02 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "Oms",
  "name": "Marketplace Sync Channel",

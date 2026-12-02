@@ -88,9 +88,11 @@ def _enabled_codes() -> list[str]:
 
 
 def _enqueue(code: str, full: bool) -> bool:
-	"""Queue one marketplace's sync unless one is already queued or running."""
+	"""Queue one marketplace's sync unless one is already queued or running,
+	or that marketplace's past-orders import is running (it covers the same
+	orders and shares the marketplace's rate limit)."""
 	job_id = f"oms-order-sync-{code}"
-	if frappe.utils.background_jobs.is_job_enqueued(job_id):
+	if frappe.utils.background_jobs.is_job_enqueued(job_id) or _importing(code):
 		return False
 	frappe.enqueue(
 		"oms.order_sync.sync_marketplace",
@@ -109,6 +111,150 @@ def _code(marketplace: str | None) -> str:
 	if code not in MARKETPLACES:
 		frappe.throw(_("Marketplace must be one of: {0}").format(", ".join(MARKETPLACES.values())))
 	return code
+
+
+# ---------------------------------------------------------- past orders import
+#
+# Once, to fill Marketplace Order with every order from `import_from_date`
+# until today. It walks forward in 7-day windows and records after each
+# window how far it got (`imported_until`), so a stopped import continues
+# where it left off. Rate limits and network drops are waited out instead of
+# ending the import.
+
+IMPORT_TIMEOUT = 6 * 3600
+# Waits before trying a window again: rate limit / network trouble.
+RATE_LIMIT_WAIT, NETWORK_WAIT = 60, 30
+MAX_WINDOW_TRIES = 10
+
+
+@frappe.whitelist()
+def import_now(marketplace: str | None = None):
+	"""The "Import All Past Orders" button."""
+	frappe.only_for("System Manager")
+	codes = [_code(marketplace)] if marketplace else _enabled_codes()
+	if not codes:
+		frappe.throw(_("No marketplace is enabled in {0}.").format(SETTINGS))
+	queued = []
+	for code in codes:
+		if _importing(code):
+			continue
+		frappe.enqueue(
+			"oms.order_sync.import_history",
+			queue="long",
+			timeout=IMPORT_TIMEOUT,
+			job_id=_import_job(code),
+			deduplicate=True,
+			marketplace=code,
+		)
+		queued.append(MARKETPLACES[code])
+	if not queued:
+		return _("The import is already running.")
+	return _("Importing past orders from {0} in the background. Progress shows in the Marketplaces table.").format(
+		", ".join(queued)
+	)
+
+
+def _import_job(code: str) -> str:
+	return f"oms-order-import-{code}"
+
+
+def _importing(code: str) -> bool:
+	return frappe.utils.background_jobs.is_job_enqueued(_import_job(code))
+
+
+def import_history(marketplace: str) -> dict:
+	"""Store every order of one marketplace from `import_from_date` to today."""
+	import time
+
+	code = _code(marketplace)
+	settings = frappe.get_doc(SETTINGS)
+	row = _channel_row(code)
+	first_day = getdate(settings.import_from_date or add_days(today(), -730))
+	last_day = getdate(today())
+	# Continue a stopped import; a finished one starts again from the beginning.
+	if row.imported_until and row.import_status != "Done":
+		start = max(getdate(add_days(row.imported_until, 1)), first_day)
+	else:
+		start = first_day
+
+	counts = {"fetched": 0, "created": 0, "updated": 0, "unchanged": 0, "failed": 0}
+	note = ""
+	_set_import(row, "Running", None, _("Starting from {0}").format(start))
+	window_days = WINDOW_DAYS
+	tries = 0
+
+	while start <= last_day:
+		end = min(getdate(add_days(start, window_days - 1)), last_day)
+		try:
+			answer = middleware_client.fetch_orders(code, start, end, view="full")["response"]
+		except Exception as exc:
+			frappe.db.rollback()
+			error = _plain(exc)
+			lower = error.lower()
+			if "last 60 days" in lower:
+				# Shopify without read_all_orders: only the last 60 days exist for us.
+				start = max(start, getdate(add_days(today(), -59)))
+				note = _("Shopify gave only the last 60 days (the app lacks read_all_orders). ")
+				continue
+			tries += 1
+			waitable = any(word in lower for word in ("too many", "in time", "reach", "temporary"))
+			if waitable and tries < MAX_WINDOW_TRIES:
+				time.sleep(RATE_LIMIT_WAIT if "too many" in lower else NETWORK_WAIT)
+				continue
+			status = "Failed"
+			_set_import(row, status, None, _("Stopped at {0}: {1}").format(start, error), counts, note)
+			return counts
+		tries = 0
+		if answer.get("complete") is False and window_days > 1:
+			# More orders than one answer holds: ask for fewer days.
+			window_days = max(1, window_days // 2)
+			continue
+		for order in answer.get("orders") or []:
+			counts["fetched"] += 1
+			try:
+				counts[store_order(order)] += 1
+				frappe.db.commit()
+			except Exception:
+				frappe.db.rollback()
+				counts["failed"] += 1
+				frappe.log_error(
+					title=f"Order import: could not store a {MARKETPLACES[code]} order",
+					message=frappe.get_traceback(),
+				)
+		if answer.get("complete") is False:
+			note += _("{0} had more orders than one answer holds; some may be missing. ").format(start)
+		_set_import(row, "Running", end, None, counts, note)
+		start = getdate(add_days(end, 1))
+		window_days = WINDOW_DAYS
+
+	_set_import(row, "Done", last_day, None, counts, note)
+	return counts
+
+
+def _channel_row(code: str):
+	settings = frappe.get_doc(SETTINGS)
+	row = next((r for r in settings.channels if r.marketplace == MARKETPLACES[code]), None)
+	if row is None or row.is_new():
+		settings.add_missing_channels()
+		settings.save(ignore_permissions=True)
+		frappe.db.commit()
+		row = next(r for r in settings.channels if r.marketplace == MARKETPLACES[code])
+	return row
+
+
+def _set_import(row, status, imported_until, message, counts=None, note=""):
+	"""Record the import's progress on the marketplace's row, straight away."""
+	result = message or ""
+	if counts is not None:
+		done = _("{fetched} orders: {created} new, {updated} updated, {unchanged} unchanged").format(**counts)
+		if counts["failed"]:
+			done += _(", {0} failed").format(counts["failed"])
+		result = "\n".join(p for p in (message, done, note.strip()) if p)
+	values = {"import_status": status, "import_result": result}
+	if imported_until:
+		values["imported_until"] = imported_until
+	frappe.db.set_value(CHANNEL, row.name, values, update_modified=False)
+	frappe.db.commit()
 
 
 # ---------------------------------------------------------------- the sync

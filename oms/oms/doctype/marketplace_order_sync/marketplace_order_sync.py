@@ -24,6 +24,10 @@ class MarketplaceOrderSync(Document):
 				frappe.throw(_("{0} is listed twice.").format(row.marketplace))
 			seen.add(row.marketplace)
 
+	def before_save(self):
+		if not self.import_from_date:
+			self.import_from_date = frappe.utils.add_years(frappe.utils.today(), -2)
+
 	def add_missing_channels(self):
 		listed = {row.marketplace for row in self.channels}
 		for label in MARKETPLACES.values():

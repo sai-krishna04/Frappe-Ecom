@@ -8,6 +8,7 @@
   "enable_sync",
   "recent_days",
   "recheck_days",
+  "import_from_date",
   "section_channels",
   "channels"
  ],
@@ -34,6 +35,12 @@
    "label": "Daily Re-check: Days"
   },
   {
+   "description": "\"Import All Past Orders\" fetches every order placed from this date until today. Shopify gives only the last 60 days unless the app has read_all_orders.",
+   "fieldname": "import_from_date",
+   "fieldtype": "Date",
+   "label": "Import Past Orders From"
+  },
+  {
    "fieldname": "section_channels",
    "fieldtype": "Section Break",
    "label": "Marketplaces"
@@ -48,7 +55,7 @@
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-02 12:00:00.000000",
+ "modified": "2026-12-02 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "Oms",
  "name": "Marketplace Order Sync",
