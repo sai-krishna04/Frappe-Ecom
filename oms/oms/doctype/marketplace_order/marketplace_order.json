@@ -76,11 +76,9 @@
    "reqd": 1
   },
   {
-   "bold": 1,
    "description": "The order ID the seller sees on the marketplace.",
    "fieldname": "order_id",
    "fieldtype": "Data",
-   "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Order ID",
    "read_only": 1,
@@ -431,7 +429,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-02 12:00:00.000000",
+ "modified": "2026-12-02 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Oms",
  "name": "Marketplace Order",
@@ -452,10 +450,8 @@
  ],
  "row_format": "Dynamic",
  "search_fields": "order_id,customer_name,tracking_number",
- "show_title_field_in_link": 1,
  "sort_field": "ordered_at",
  "sort_order": "DESC",
  "states": [],
- "title_field": "order_id",
  "track_changes": 1
 }
