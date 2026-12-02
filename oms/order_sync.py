@@ -162,17 +162,28 @@ def _importing(code: str) -> bool:
 	return frappe.utils.background_jobs.is_job_enqueued(_import_job(code))
 
 
-def import_history(marketplace: str) -> dict:
-	"""Store every order of one marketplace from `import_from_date` to today."""
-	import time
+def import_history(marketplace: str, from_date: str | None = None) -> dict:
+	"""Store every order of one marketplace from `import_from_date` to today.
+
+	Only one import per marketplace runs at a time, however it was started."""
+	from frappe.utils.synchronization import filelock
 
 	code = _code(marketplace)
+	with filelock(f"oms-order-import-{code}", timeout=1):
+		return _import_history(code, from_date)
+
+
+def _import_history(code: str, from_date: str | None = None) -> dict:
+	import time
+
 	settings = frappe.get_doc(SETTINGS)
 	row = _channel_row(code)
-	first_day = getdate(settings.import_from_date or add_days(today(), -730))
+	# `from_date` overrides the setting for this run (e.g. one marketplace's
+	# whole history).
+	first_day = getdate(from_date or settings.import_from_date or add_days(today(), -730))
 	last_day = getdate(today())
 	# Continue a stopped import; a finished one starts again from the beginning.
-	if row.imported_until and row.import_status != "Done":
+	if row.imported_until and row.import_status != "Done" and not from_date:
 		start = max(getdate(add_days(row.imported_until, 1)), first_day)
 	else:
 		start = first_day
@@ -212,7 +223,7 @@ def import_history(marketplace: str) -> dict:
 		for order in answer.get("orders") or []:
 			counts["fetched"] += 1
 			try:
-				counts[store_order(order)] += 1
+				counts[_store_with_retry(order)] += 1
 				frappe.db.commit()
 			except Exception:
 				frappe.db.rollback()
@@ -287,7 +298,7 @@ def sync_marketplace(marketplace: str, full: bool = False) -> dict:
 		counts["fetched"] += len(orders)
 		for order in orders:
 			try:
-				counts[store_order(order)] += 1
+				counts[_store_with_retry(order)] += 1
 				frappe.db.commit()
 			except Exception:
 				frappe.db.rollback()
@@ -340,6 +351,16 @@ def _plain(exc: Exception) -> str:
 
 
 # ---------------------------------------------------------------- one order
+
+
+def _store_with_retry(order: dict) -> str:
+	"""store_order, tried once more if another job changed the same order at
+	the same moment (a database write conflict)."""
+	try:
+		return store_order(order)
+	except frappe.QueryDeadlockError:
+		frappe.db.rollback()
+		return store_order(order)
 
 
 def store_order(order: dict) -> str:
