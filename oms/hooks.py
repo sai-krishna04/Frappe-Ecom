@@ -258,6 +258,21 @@ scheduler_events = {
 
 # Marketplace Request Log rows are deleted after this many days
 # (changeable per site in Log Settings).
+# Each seller's orders are visible only to its own users (see oms.permissions).
+permission_query_conditions = {
+	"Marketplace Order": "oms.permissions.order_query",
+	"Marketplace Seller": "oms.permissions.seller_query",
+}
+has_permission = {
+	"Marketplace Order": "oms.permissions.order_has_permission",
+	"Marketplace Seller": "oms.permissions.seller_has_permission",
+}
+doc_events = {
+	"User": {"on_update": "oms.permissions.clear_cache", "on_trash": "oms.permissions.clear_cache"},
+}
+before_migrate = ["oms.permissions.ensure_role"]
+after_install = "oms.permissions.ensure_role"
+
 default_log_clearing_doctypes = {"Marketplace Request Log": 30}
 
 # Translation

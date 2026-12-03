@@ -1,0 +1,89 @@
+{
+ "actions": [],
+ "autoname": "",
+ "creation": "2026-12-03 10:00:00.000000",
+ "description": "One seller account on one marketplace. Only the users listed here (and System Managers) can see its orders.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "marketplace",
+  "seller_id",
+  "seller_name",
+  "section_access",
+  "users"
+ ],
+ "fields": [
+  {
+   "fieldname": "marketplace",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Marketplace",
+   "options": "Amazon\nFlipkart\nShopify",
+   "reqd": 1,
+   "set_only_once": 1
+  },
+  {
+   "description": "Amazon or Flipkart seller ID, or the Shopify store name.",
+   "fieldname": "seller_id",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Seller ID",
+   "reqd": 1,
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "seller_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Seller Name"
+  },
+  {
+   "fieldname": "section_access",
+   "fieldtype": "Section Break",
+   "label": "Access"
+  },
+  {
+   "description": "Give these users the role Marketplace Seller User. They see only the orders of the sellers they are listed on. System Managers see all sellers.",
+   "fieldname": "users",
+   "fieldtype": "Table MultiSelect",
+   "label": "Users Who Can See These Orders",
+   "options": "Marketplace Seller User"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-03 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Oms",
+ "name": "Marketplace Seller",
+ "naming_rule": "By script",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Marketplace Seller User"
+  }
+ ],
+ "row_format": "Dynamic",
+ "search_fields": "seller_name,seller_id",
+ "show_title_field_in_link": 0,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "seller_name"
+}

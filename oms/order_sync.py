@@ -407,6 +407,24 @@ def _rename_if_needed(doc):
 		frappe.rename_doc(ORDER, doc.name, wanted, force=True, show_alert=False)
 
 
+def _seller(marketplace: str, seller_id: str | None) -> str | None:
+	"""The Marketplace Seller record for an order, created the first time a
+	seller's order arrives (with no users yet: only System Managers see it)."""
+	seller_id = (seller_id or "").strip()
+	if not seller_id:
+		return None
+	name = frappe.db.get_value("Marketplace Seller", {"marketplace": marketplace, "seller_id": seller_id})
+	if name:
+		return name
+	doc = frappe.get_doc({"doctype": "Marketplace Seller", "marketplace": marketplace, "seller_id": seller_id})
+	try:
+		doc.insert(ignore_permissions=True)
+	except frappe.DuplicateEntryError:
+		frappe.db.rollback()
+		return frappe.db.get_value("Marketplace Seller", {"marketplace": marketplace, "seller_id": seller_id})
+	return doc.name
+
+
 def order_values(order: dict) -> tuple[dict, list[dict]]:
 	"""The Marketplace Order fields and item rows for one common-format order."""
 	code = _code(order.get("marketplace"))
@@ -422,6 +440,7 @@ def order_values(order: dict) -> tuple[dict, list[dict]]:
 
 	values = {
 		"marketplace": MARKETPLACES[code],
+		"seller": _seller(MARKETPLACES[code], order.get("seller_id")),
 		"seller_id": order.get("seller_id"),
 		"order_id": order_id,
 		"marketplace_order_id": internal_id,
