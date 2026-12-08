@@ -25,7 +25,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, convert_utc_to_system_timezone, flt, get_datetime, getdate, now_datetime, today
 
-from oms import middleware_client
+from frappe_ecom import middleware_client
 
 SETTINGS = "Marketplace Order Sync"
 ORDER = "Marketplace Order"
@@ -95,7 +95,7 @@ def _enqueue(code: str, full: bool) -> bool:
 	if frappe.utils.background_jobs.is_job_enqueued(job_id) or _importing(code):
 		return False
 	frappe.enqueue(
-		"oms.order_sync.sync_marketplace",
+		"frappe_ecom.order_sync.sync_marketplace",
 		queue="long",
 		timeout=1800,
 		job_id=job_id,
@@ -139,7 +139,7 @@ def import_now(marketplace: str | None = None):
 		if _importing(code):
 			continue
 		frappe.enqueue(
-			"oms.order_sync.import_history",
+			"frappe_ecom.order_sync.import_history",
 			queue="long",
 			timeout=IMPORT_TIMEOUT,
 			job_id=_import_job(code),
@@ -400,7 +400,7 @@ def store_order(order: dict) -> str:
 def _rename_if_needed(doc):
 	"""Give an order stored under an older name (before the seller ID was in
 	the name) its current one. Its history moves along."""
-	from oms.oms.doctype.marketplace_order.marketplace_order import order_name
+	from frappe_ecom.oms.doctype.marketplace_order.marketplace_order import order_name
 
 	wanted = order_name(doc.marketplace, doc.seller_id, doc.order_id)
 	if wanted != doc.name and not frappe.db.exists(ORDER, wanted):

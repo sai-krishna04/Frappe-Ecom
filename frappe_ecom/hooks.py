@@ -1,5 +1,5 @@
-app_name = "oms"
-app_title = "Oms"
+app_name = "frappe_ecom"
+app_title = "Frappe Ecom"
 app_publisher = "Sai Krishna"
 app_description = "Order Management System"
 app_email = "apsaikrishna4@gmail.com"
@@ -13,11 +13,11 @@ app_license = "mit"
 # Each item in the list will be shown as an app in the apps page
 # add_to_apps_screen = [
 # 	{
-# 		"name": "oms",
-# 		"logo": "/assets/oms/logo.png",
-# 		"title": "Oms",
-# 		"route": "/oms",
-# 		"has_permission": "oms.api.permission.has_app_permission"
+# 		"name": "frappe_ecom",
+# 		"logo": "/assets/frappe_ecom/logo.png",
+# 		"title": "Frappe Ecom",
+# 		"route": "/frappe_ecom",
+# 		"has_permission": "frappe_ecom.api.permission.has_app_permission"
 # 	}
 # ]
 
@@ -25,15 +25,15 @@ app_license = "mit"
 # ------------------
 
 # include js, css files in header of desk.html
-# app_include_css = "/assets/oms/css/oms.css"
-# app_include_js = "/assets/oms/js/oms.js"
+# app_include_css = "/assets/frappe_ecom/css/frappe_ecom.css"
+# app_include_js = "/assets/frappe_ecom/js/frappe_ecom.js"
 
 # include js, css files in header of web template
-# web_include_css = "/assets/oms/css/oms.css"
-# web_include_js = "/assets/oms/js/oms.js"
+# web_include_css = "/assets/frappe_ecom/css/frappe_ecom.css"
+# web_include_js = "/assets/frappe_ecom/js/frappe_ecom.js"
 
 # include custom scss in every website theme (without file extension ".scss")
-# website_theme_scss = "oms/public/scss/website"
+# website_theme_scss = "frappe_ecom/public/scss/website"
 
 # include js, css files in header of web form
 # webform_include_js = {"doctype": "public/js/doctype.js"}
@@ -51,7 +51,7 @@ app_license = "mit"
 # Svg Icons
 # ------------------
 # include app icons in desk
-# app_include_icons = "oms/public/icons.svg"
+# app_include_icons = "frappe_ecom/public/icons.svg"
 
 # Home Pages
 # ----------
@@ -78,49 +78,49 @@ app_license = "mit"
 
 # add methods and filters to jinja environment
 # jinja = {
-# 	"methods": "oms.utils.jinja_methods",
-# 	"filters": "oms.utils.jinja_filters"
+# 	"methods": "frappe_ecom.utils.jinja_methods",
+# 	"filters": "frappe_ecom.utils.jinja_filters"
 # }
 
 # Installation
 # ------------
 
-# before_install = "oms.install.before_install"
-# after_install = "oms.install.after_install"
+# before_install = "frappe_ecom.install.before_install"
+# after_install = "frappe_ecom.install.after_install"
 
 # Uninstallation
 # ------------
 
-# before_uninstall = "oms.uninstall.before_uninstall"
-# after_uninstall = "oms.uninstall.after_uninstall"
+# before_uninstall = "frappe_ecom.uninstall.before_uninstall"
+# after_uninstall = "frappe_ecom.uninstall.after_uninstall"
 
 # Integration Setup
 # ------------------
 # To set up dependencies/integrations with other apps
 # Name of the app being installed is passed as an argument
 
-# before_app_install = "oms.utils.before_app_install"
-# after_app_install = "oms.utils.after_app_install"
+# before_app_install = "frappe_ecom.utils.before_app_install"
+# after_app_install = "frappe_ecom.utils.after_app_install"
 
 # Integration Cleanup
 # -------------------
 # To clean up dependencies/integrations with other apps
 # Name of the app being uninstalled is passed as an argument
 
-# before_app_uninstall = "oms.utils.before_app_uninstall"
-# after_app_uninstall = "oms.utils.after_app_uninstall"
+# before_app_uninstall = "frappe_ecom.utils.before_app_uninstall"
+# after_app_uninstall = "frappe_ecom.utils.after_app_uninstall"
 
 # Build
 # ------------------
 # To hook into the build process
 
-# after_build = "oms.build.after_build"
+# after_build = "frappe_ecom.build.after_build"
 
 # Desk Notifications
 # ------------------
 # See frappe.core.notifications.get_notification_config
 
-# notification_config = "oms.notifications.get_notification_config"
+# notification_config = "frappe_ecom.notifications.get_notification_config"
 
 # Permissions
 # -----------
@@ -152,55 +152,55 @@ app_license = "mit"
 scheduler_events = {
 	"cron": {
 		# Orders placed in the last few days, every 15 minutes.
-		"*/15 * * * *": ["oms.order_sync.sync_recent"],
+		"*/15 * * * *": ["frappe_ecom.order_sync.sync_recent"],
 		# The last 30 days again, to catch status changes, at 02:30 every day.
-		"30 2 * * *": ["oms.order_sync.sync_recheck"],
+		"30 2 * * *": ["frappe_ecom.order_sync.sync_recheck"],
 	},
 }
 
 # scheduler_events = {
 # 	"all": [
-# 		"oms.tasks.all"
+# 		"frappe_ecom.tasks.all"
 # 	],
 # 	"daily": [
-# 		"oms.tasks.daily"
+# 		"frappe_ecom.tasks.daily"
 # 	],
 # 	"hourly": [
-# 		"oms.tasks.hourly"
+# 		"frappe_ecom.tasks.hourly"
 # 	],
 # 	"weekly": [
-# 		"oms.tasks.weekly"
+# 		"frappe_ecom.tasks.weekly"
 # 	],
 # 	"monthly": [
-# 		"oms.tasks.monthly"
+# 		"frappe_ecom.tasks.monthly"
 # 	],
 # }
 
 # Testing
 # -------
 
-# before_tests = "oms.install.before_tests"
+# before_tests = "frappe_ecom.install.before_tests"
 
 # Extend DocType Class
 # ------------------------------
 #
 # Specify custom mixins to extend the standard doctype controller.
 # extend_doctype_class = {
-# 	"Task": "oms.custom.task.CustomTaskMixin"
+# 	"Task": "frappe_ecom.custom.task.CustomTaskMixin"
 # }
 
 # Overriding Methods
 # ------------------------------
 #
 # override_whitelisted_methods = {
-# 	"frappe.desk.doctype.event.event.get_events": "oms.event.get_events"
+# 	"frappe.desk.doctype.event.event.get_events": "frappe_ecom.event.get_events"
 # }
 #
 # each overriding function accepts a `data` argument;
 # generated from the base implementation of the doctype dashboard,
 # along with any modifications made in other Frappe apps
 # override_doctype_dashboards = {
-# 	"Task": "oms.task.get_dashboard_data"
+# 	"Task": "frappe_ecom.task.get_dashboard_data"
 # }
 
 # exempt linked doctypes from being automatically cancelled
@@ -214,13 +214,13 @@ scheduler_events = {
 
 # Request Events
 # ----------------
-# before_request = ["oms.utils.before_request"]
-# after_request = ["oms.utils.after_request"]
+# before_request = ["frappe_ecom.utils.before_request"]
+# after_request = ["frappe_ecom.utils.after_request"]
 
 # Job Events
 # ----------
-# before_job = ["oms.utils.before_job"]
-# after_job = ["oms.utils.after_job"]
+# before_job = ["frappe_ecom.utils.before_job"]
+# after_job = ["frappe_ecom.utils.after_job"]
 
 # User Data Protection
 # --------------------
@@ -250,7 +250,7 @@ scheduler_events = {
 # --------------------------------
 
 # auth_hooks = [
-# 	"oms.auth.validate"
+# 	"frappe_ecom.auth.validate"
 # ]
 
 # Automatically update python controller files with type annotations for this app.
@@ -258,20 +258,20 @@ scheduler_events = {
 
 # Marketplace Request Log rows are deleted after this many days
 # (changeable per site in Log Settings).
-# Each seller's orders are visible only to its own users (see oms.permissions).
+# Each seller's orders are visible only to its own users (see frappe_ecom.permissions).
 permission_query_conditions = {
-	"Marketplace Order": "oms.permissions.order_query",
-	"Marketplace Seller": "oms.permissions.seller_query",
+	"Marketplace Order": "frappe_ecom.permissions.order_query",
+	"Marketplace Seller": "frappe_ecom.permissions.seller_query",
 }
 has_permission = {
-	"Marketplace Order": "oms.permissions.order_has_permission",
-	"Marketplace Seller": "oms.permissions.seller_has_permission",
+	"Marketplace Order": "frappe_ecom.permissions.order_has_permission",
+	"Marketplace Seller": "frappe_ecom.permissions.seller_has_permission",
 }
 doc_events = {
-	"User": {"on_update": "oms.permissions.clear_cache", "on_trash": "oms.permissions.clear_cache"},
+	"User": {"on_update": "frappe_ecom.permissions.clear_cache", "on_trash": "frappe_ecom.permissions.clear_cache"},
 }
-before_migrate = ["oms.permissions.ensure_role"]
-after_install = "oms.permissions.ensure_role"
+before_migrate = ["frappe_ecom.permissions.ensure_role"]
+after_install = "frappe_ecom.permissions.ensure_role"
 
 default_log_clearing_doctypes = {"Marketplace Request Log": 30}
 

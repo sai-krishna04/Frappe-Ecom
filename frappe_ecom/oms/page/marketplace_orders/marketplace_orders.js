@@ -2,7 +2,7 @@
 // middleware, either for a date range or by a single order ID, and show them
 // as a searchable table.
 //
-// The browser only talks to this site (oms.api.*). The middleware URL and API
+// The browser only talks to this site (frappe_ecom.api.*). The middleware URL and API
 // secret stay on the server, in Marketplace Middleware Settings.
 //
 // The middleware returns every marketplace's orders in one common format.
@@ -157,7 +157,7 @@ class MarketplaceOrders {
 				this.order_id.$input.focus();
 				return;
 			}
-			method = "oms.api.get_order";
+			method = "frappe_ecom.api.get_order";
 			args = { marketplace: this.marketplace, order_id };
 		} else {
 			const from_date = this.from_date.get_value();
@@ -166,7 +166,7 @@ class MarketplaceOrders {
 				frappe.show_alert({ message: __("Enter both From and To dates."), indicator: "orange" });
 				return;
 			}
-			method = "oms.api.get_orders";
+			method = "frappe_ecom.api.get_orders";
 			args = { marketplace: this.marketplace, from_date, to_date };
 		}
 

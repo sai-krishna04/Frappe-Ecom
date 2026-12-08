@@ -5,7 +5,7 @@ frappe.ui.form.on("Marketplace Order Sync", {
 	refresh(frm) {
 		const run = (full) =>
 			frappe.call({
-				method: "oms.order_sync.sync_now",
+				method: "frappe_ecom.order_sync.sync_now",
 				args: { full: full ? 1 : 0 },
 				freeze: true,
 				callback: (r) => r.message && frappe.show_alert({ message: r.message, indicator: "blue" }, 7),
@@ -19,7 +19,7 @@ frappe.ui.form.on("Marketplace Order Sync", {
 				]),
 				() =>
 					frappe.call({
-						method: "oms.order_sync.import_now",
+						method: "frappe_ecom.order_sync.import_now",
 						freeze: true,
 						callback: (r) => r.message && frappe.show_alert({ message: r.message, indicator: "blue" }, 10),
 					})

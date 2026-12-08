@@ -5,7 +5,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
-from oms.order_sync import MARKETPLACES
+from frappe_ecom.order_sync import MARKETPLACES
 
 
 class MarketplaceOrderSync(Document):

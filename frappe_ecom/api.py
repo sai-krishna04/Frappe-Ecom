@@ -1,10 +1,10 @@
-"""HTTP endpoints of this app, under /api/method/oms.api.<name>."""
+"""HTTP endpoints of this app, under /api/method/frappe_ecom.api.<name>."""
 
 import frappe
 from frappe import _
 
-from oms import middleware_client
-from oms.permissions import ROLE, allowed_sellers, sees_all
+from frappe_ecom import middleware_client
+from frappe_ecom.permissions import ROLE, allowed_sellers, sees_all
 
 # Orders are fetched with the site's own middleware credentials. System
 # Managers see everything; a Marketplace Seller User sees only the orders of

@@ -4,7 +4,7 @@
 import frappe
 from frappe.model.document import Document
 
-from oms.oms.doctype.marketplace_order.marketplace_order import order_name
+from frappe_ecom.oms.doctype.marketplace_order.marketplace_order import order_name
 
 
 class MarketplaceSeller(Document):

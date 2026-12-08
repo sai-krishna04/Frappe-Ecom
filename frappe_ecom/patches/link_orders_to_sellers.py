@@ -4,7 +4,7 @@ see its orders."""
 
 import frappe
 
-from oms.order_sync import _seller
+from frappe_ecom.order_sync import _seller
 
 
 def execute():
