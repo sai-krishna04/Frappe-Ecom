@@ -1,0 +1,89 @@
+{
+ "app": "frappe_ecom",
+ "creation": "2026-12-09 18:30:00.000000",
+ "docstatus": 0,
+ "doctype": "Workspace Sidebar",
+ "header_icon": "shopping-cart",
+ "idx": 0,
+ "items": [
+  {
+   "child": 0,
+   "collapsible": 1,
+   "icon": "layout-list",
+   "indent": 0,
+   "keep_closed": 0,
+   "label": "Orders",
+   "link_to": "marketplace-orders",
+   "link_type": "Page",
+   "show_arrow": 0,
+   "type": "Link"
+  },
+  {
+   "child": 0,
+   "collapsible": 1,
+   "icon": "package",
+   "indent": 0,
+   "keep_closed": 0,
+   "label": "Marketplace Order",
+   "link_to": "Marketplace Order",
+   "link_type": "DocType",
+   "show_arrow": 0,
+   "type": "Link"
+  },
+  {
+   "child": 0,
+   "collapsible": 1,
+   "icon": "refresh-cw",
+   "indent": 0,
+   "keep_closed": 0,
+   "label": "Order Sync",
+   "link_to": "Marketplace Order Sync",
+   "link_type": "DocType",
+   "show_arrow": 0,
+   "type": "Link"
+  },
+  {
+   "child": 0,
+   "collapsible": 1,
+   "icon": "store",
+   "indent": 0,
+   "keep_closed": 0,
+   "label": "Sellers",
+   "link_to": "Marketplace Seller",
+   "link_type": "DocType",
+   "show_arrow": 0,
+   "type": "Link"
+  },
+  {
+   "child": 0,
+   "collapsible": 1,
+   "icon": "settings",
+   "indent": 0,
+   "keep_closed": 0,
+   "label": "Middleware Settings",
+   "link_to": "Marketplace Middleware Settings",
+   "link_type": "DocType",
+   "show_arrow": 0,
+   "type": "Link"
+  },
+  {
+   "child": 0,
+   "collapsible": 1,
+   "icon": "scroll-text",
+   "indent": 0,
+   "keep_closed": 0,
+   "label": "Request Log",
+   "link_to": "Marketplace Request Log",
+   "link_type": "DocType",
+   "show_arrow": 0,
+   "type": "Link"
+  }
+ ],
+ "modified": "2026-12-09 18:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Oms",
+ "name": "FrappeEcom",
+ "owner": "Administrator",
+ "standard": 1,
+ "title": "FrappeEcom"
+}
