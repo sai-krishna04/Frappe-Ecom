@@ -30,6 +30,7 @@
    "in_list_view": 1,
    "label": "Seller ID",
    "reqd": 1,
+   "search_index": 1,
    "set_only_once": 1
   },
   {
@@ -41,19 +42,21 @@
   {
    "fieldname": "section_access",
    "fieldtype": "Section Break",
-   "label": "Access"
+   "label": "Access",
+   "permlevel": 1
   },
   {
    "description": "Give these users the role Marketplace Seller User. They see only the orders of the sellers they are listed on. System Managers see all sellers.",
    "fieldname": "users",
    "fieldtype": "Table MultiSelect",
    "label": "Users Who Can See These Orders",
-   "options": "Marketplace Seller User"
+   "options": "Marketplace Seller User",
+   "permlevel": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-03 10:00:00.000000",
+ "modified": "2026-12-09 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Oms",
  "name": "Marketplace Seller",
@@ -77,6 +80,12 @@
    "read": 1,
    "report": 1,
    "role": "Marketplace Seller User"
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
   }
  ],
  "row_format": "Dynamic",

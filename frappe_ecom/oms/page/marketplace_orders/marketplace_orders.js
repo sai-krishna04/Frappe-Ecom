@@ -29,12 +29,15 @@ frappe.pages["marketplace-orders"].on_page_load = function (wrapper) {
 		title: __("Marketplace Orders"),
 		single_column: true,
 	});
-	page.add_inner_button(__("Request Log"), () =>
-		frappe.set_route("List", "Marketplace Request Log")
-	);
-	page.add_inner_button(__("Settings"), () =>
-		frappe.set_route("Form", "Marketplace Middleware Settings")
-	);
+	// Logs and settings are for System Managers only.
+	if (frappe.user.has_role("System Manager")) {
+		page.add_inner_button(__("Request Log"), () =>
+			frappe.set_route("List", "Marketplace Request Log")
+		);
+		page.add_inner_button(__("Settings"), () =>
+			frappe.set_route("Form", "Marketplace Middleware Settings")
+		);
+	}
 	new MarketplaceOrders(page);
 };
 
@@ -181,6 +184,7 @@ class MarketplaceOrders {
 			callback: (r) => {
 				this.set_loading(false);
 				if (r.message) this.show_orders(r.message, args, Date.now() - started);
+				else this.show_state("error", __("Could not fetch orders"), __("The server sent an empty answer."), true);
 			},
 			error: (r) => {
 				this.set_loading(false);
@@ -208,7 +212,7 @@ class MarketplaceOrders {
 	// ------------------------------------------------------------------ result
 
 	show_state(kind, title, text, with_links) {
-		const links = with_links
+		const links = with_links && frappe.user.has_role("System Manager")
 			? `<div class="mo-state-actions">
 					<a class="btn btn-default btn-sm" href="/app/marketplace-middleware-settings">${__("Open Settings")}</a>
 					<a class="btn btn-default btn-sm" href="/app/marketplace-request-log">${__("View Request Log")}</a>
@@ -332,6 +336,11 @@ class MarketplaceOrders {
 			if (window.getSelection().toString()) return; // the user is selecting text
 			this.toggle_detail($(e.currentTarget));
 		});
+		// ("toggle" does not bubble, so the click on the heading is used.)
+		$r.on("click.mo", "details.mo-technical > summary", (e) => {
+			const $pre = $(e.currentTarget).closest("details").find(".mo-response");
+			if (!$pre.text()) $pre.text(JSON.stringify(this.data.response, null, 2));
+		});
 		$r.on("click.mo", "[data-copy]", (e) => {
 			const target = $(e.currentTarget).data("copy");
 			const text =
@@ -393,6 +402,9 @@ class MarketplaceOrders {
 
 	// The request as the server sent it (secret already masked) and the full answer.
 	technical_html() {
+		// Only System Managers get the request part; the response is drawn
+		// when the section is opened (a large answer would freeze the tab).
+		if (!frappe.user.has_role("System Manager")) return "";
 		const request = this.data.request || {};
 		const lines = [`${request.method} ${request.url}`];
 		for (const [name, value] of Object.entries(request.headers || {})) {
@@ -407,7 +419,7 @@ class MarketplaceOrders {
 					${__("Response ({0})", [esc(this.data.status)])}
 					<button class="btn btn-xs btn-default" data-copy="response">${__("Copy JSON")}</button>
 				</h6>
-				<pre class="mo-pre-tall">${esc(JSON.stringify(this.data.response, null, 2))}</pre>
+				<pre class="mo-pre-tall mo-response"></pre>
 			</details>
 		`;
 	}
@@ -473,7 +485,7 @@ function detail_html(order) {
 				<td class="mo-num">${cell(item.serial)}</td>
 				<td>
 					<div class="mo-item">
-						${item.image ? `<img class="mo-thumb" src="${esc(item.image)}" alt="" loading="lazy">` : ""}
+						${item.image ? `<img class="mo-thumb" src="${esc(item.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}
 						<div>
 							<div>${esc(item.title || "—")}</div>
 							<div class="mo-sub mo-mono">${esc(join([item.sku ? `SKU ${item.sku}` : "", item.item_id ? `ID ${item.item_id}` : ""], " · ") || "—")}</div>
@@ -547,7 +559,7 @@ const STATUS_TONES = [
 	["red", /cancel|fail|return|reject|refund/],
 	["orange", /unship|unfulfil|pending|hold|approved|progress|await|scheduled|open/],
 	["blue", /partial|transit|packed|ready|pickup|dispatch/],
-	["green", /ship|deliver|fulfil|complete|paid/],
+	["green", /ship|deliver|fulfil|complete|paid|success/],
 ];
 function status_pill(status) {
 	if (!status) return '<span class="mo-sub">—</span>';
@@ -595,7 +607,9 @@ function error_text(r) {
 	try {
 		const messages = JSON.parse((r && r._server_messages) || "[]").map((m) => {
 			const message = JSON.parse(m).message;
-			return $("<div>").html(message).text();
+			// DOMParser builds an inert document: no script or image in the
+			// message runs or loads, unlike $("<div>").html(...).
+			return new DOMParser().parseFromString(String(message), "text/html").body.textContent;
 		});
 		if (messages.length) return messages.join(" ");
 	} catch (e) {

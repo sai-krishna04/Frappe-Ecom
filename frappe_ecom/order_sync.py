@@ -7,12 +7,14 @@ middleware and keep one Marketplace Order per order.
                                       delivered, cancelled, returned)
     on request        sync_now()      the "Sync Now" buttons
 
-Each marketplace syncs in its own background job, and a marketplace whose job
-is still queued or running is not queued again, so two syncs of the same
-marketplace never overlap.
+Each marketplace syncs in its own background job. The 15-minute sync and the
+daily re-check have separate jobs (so neither crowds out the other), and every
+sync or import of one marketplace holds that marketplace's lock in Redis, so
+two of them never run at the same time, on any worker or host.
 
 No order is stored twice: each order has a unique `order_key`
-(marketplace:internal ID) and a unique name (AMAZON-408-..., SHOPIFY-1001).
+(marketplace:seller ID:internal ID) and a unique name
+(AMAZON-<seller>-408-..., SHOPIFY-<store>-1001).
 An order already stored is only saved again when something in it changed,
 and every such save is kept in the order's version history (status
 pending -> shipped -> delivered ...).
@@ -20,6 +22,8 @@ pending -> shipped -> delivered ...).
 
 import hashlib
 import json
+from contextlib import contextmanager
+from datetime import timezone
 
 import frappe
 from frappe import _
@@ -35,6 +39,8 @@ MARKETPLACES = {"amazon": "Amazon", "flipkart": "Flipkart", "shopify": "Shopify"
 # One middleware request covers at most this many days, so a long re-check
 # stays well inside the request timeout.
 WINDOW_DAYS = 7
+# A sync or import waits this long for another one of the same marketplace.
+LOCK_WAIT = 25 * 60
 STATUSES = {
 	"pending": "Pending",
 	"open": "Open",
@@ -87,11 +93,19 @@ def _enabled_codes() -> list[str]:
 	return [_code(row.marketplace) for row in settings.channels if row.enabled]
 
 
+def _sync_job(code: str, full: bool) -> str:
+	return f"ecom-order-{'recheck' if full else 'sync'}-{code}"
+
+
 def _enqueue(code: str, full: bool) -> bool:
-	"""Queue one marketplace's sync unless one is already queued or running,
-	or that marketplace's past-orders import is running (it covers the same
-	orders and shares the marketplace's rate limit)."""
-	job_id = f"oms-order-sync-{code}"
+	"""Queue one marketplace's sync unless the same kind of sync is already
+	queued or running, or that marketplace's past-orders import is running
+	(it covers the same orders and shares the marketplace's rate limit).
+
+	The 15-minute sync and the daily re-check are separate jobs: if one is
+	running when the other is due, the other waits for the marketplace lock
+	instead of being skipped."""
+	job_id = _sync_job(code, full)
 	if frappe.utils.background_jobs.is_job_enqueued(job_id) or _importing(code):
 		return False
 	frappe.enqueue(
@@ -155,7 +169,32 @@ def import_now(marketplace: str | None = None):
 
 
 def _import_job(code: str) -> str:
-	return f"oms-order-import-{code}"
+	return f"ecom-order-import-{code}"
+
+
+class Busy(Exception):
+	"""Another sync or import of the same marketplace holds its lock."""
+
+
+@contextmanager
+def _marketplace_lock(code: str, wait: float):
+	"""One sync or import per marketplace at a time, across every worker and
+	host (a Redis lock). Waits up to `wait` seconds, then raises Busy. The lock
+	expires on its own if its holder dies."""
+	lock = frappe.cache.lock(
+		frappe.cache.make_key(f"ecom-order-lock:{code}"),
+		timeout=IMPORT_TIMEOUT + 600,
+		blocking_timeout=wait,
+	)
+	if not lock.acquire():
+		raise Busy(code)
+	try:
+		yield
+	finally:
+		try:
+			lock.release()
+		except Exception:
+			pass  # expired meanwhile
 
 
 def _importing(code: str) -> bool:
@@ -166,11 +205,13 @@ def import_history(marketplace: str, from_date: str | None = None) -> dict:
 	"""Store every order of one marketplace from `import_from_date` to today.
 
 	Only one import per marketplace runs at a time, however it was started."""
-	from frappe.utils.synchronization import filelock
-
 	code = _code(marketplace)
-	with filelock(f"oms-order-import-{code}", timeout=1):
-		return _import_history(code, from_date)
+	try:
+		with _marketplace_lock(code, wait=LOCK_WAIT):
+			return _import_history(code, from_date)
+	except Busy:
+		_set_import(_channel_row(code), "Failed", None, _("Another sync of this marketplace kept running; try again."))
+		return {}
 
 
 def _import_history(code: str, from_date: str | None = None) -> dict:
@@ -193,6 +234,11 @@ def _import_history(code: str, from_date: str | None = None) -> dict:
 	_set_import(row, "Running", None, _("Starting from {0}").format(start))
 	window_days = WINDOW_DAYS
 	tries = 0
+	shopify_cutoff = None
+	# The first day whose orders may be incomplete (an answer cut short, or an
+	# order that could not be stored). "Imported Up To" never moves past it, so
+	# pressing the button again fetches those days again.
+	first_gap = None
 
 	while start <= last_day:
 		end = min(getdate(add_days(start, window_days - 1)), last_day)
@@ -202,24 +248,32 @@ def _import_history(code: str, from_date: str | None = None) -> dict:
 			frappe.db.rollback()
 			error = _plain(exc)
 			lower = error.lower()
-			if "last 60 days" in lower:
-				# Shopify without read_all_orders: only the last 60 days exist for us.
-				start = max(start, getdate(add_days(today(), -59)))
-				note = _("Shopify gave only the last 60 days (the app lacks read_all_orders). ")
-				continue
+			if "last 60 days" in lower and shopify_cutoff is None:
+				# Shopify without read_all_orders: only the last 60 days exist
+				# for us. Jump there once; if even that is refused, it is an
+				# ordinary error (no endless loop when the clocks disagree).
+				shopify_cutoff = getdate(add_days(today(), -58))
+				if start < shopify_cutoff:
+					start = shopify_cutoff
+					note = _("Shopify gave only the last 60 days (the app lacks read_all_orders). ")
+					continue
 			tries += 1
-			waitable = any(word in lower for word in ("too many", "in time", "reach", "temporary"))
+			waitable = any(word in lower for word in ("too many", "in time", "reach", "temporary", "throttl"))
 			if waitable and tries < MAX_WINDOW_TRIES:
-				time.sleep(RATE_LIMIT_WAIT if "too many" in lower else NETWORK_WAIT)
+				if "in time" in lower and window_days > 1:
+					# Too slow for the timeout: fewer days per request.
+					window_days = max(1, window_days // 2)
+				time.sleep(RATE_LIMIT_WAIT if ("too many" in lower or "throttl" in lower) else NETWORK_WAIT)
 				continue
-			status = "Failed"
-			_set_import(row, status, None, _("Stopped at {0}: {1}").format(start, error), counts, note)
+			message = _("Stopped at {0}: {1}").format(start, error)
+			_set_import(row, "Failed", _last_good_day(first_gap, start), message, counts, note)
 			return counts
 		tries = 0
 		if answer.get("complete") is False and window_days > 1:
 			# More orders than one answer holds: ask for fewer days.
 			window_days = max(1, window_days // 2)
 			continue
+		failed_before = counts["failed"]
 		for order in answer.get("orders") or []:
 			counts["fetched"] += 1
 			try:
@@ -232,14 +286,29 @@ def _import_history(code: str, from_date: str | None = None) -> dict:
 					title=f"Order import: could not store a {MARKETPLACES[code]} order",
 					message=frappe.get_traceback(),
 				)
-		if answer.get("complete") is False:
-			note += _("{0} had more orders than one answer holds; some may be missing. ").format(start)
-		_set_import(row, "Running", end, None, counts, note)
+		if answer.get("complete") is False or counts["failed"] > failed_before:
+			first_gap = first_gap or start
+			if answer.get("complete") is False:
+				note += _("{0} had more orders than one answer holds; some may be missing. ").format(start)
+		_set_import(row, "Running", _last_good_day(first_gap, getdate(add_days(end, 1))), None, counts, note)
 		start = getdate(add_days(end, 1))
 		window_days = WINDOW_DAYS
 
-	_set_import(row, "Done", last_day, None, counts, note)
+	if first_gap:
+		message = _("Some orders from {0} on may be missing; press Import again to fetch them again.").format(
+			first_gap
+		)
+		_set_import(row, "Failed", _last_good_day(first_gap, last_day), message, counts, note)
+	else:
+		_set_import(row, "Done", last_day, None, counts, note)
 	return counts
+
+
+def _last_good_day(first_gap, next_start):
+	"""The last day known to be complete: before the first gap, else the day
+	before `next_start`. None when nothing is complete yet."""
+	day = getdate(add_days(first_gap or next_start, -1))
+	return day
 
 
 def _channel_row(code: str):
@@ -262,7 +331,7 @@ def _set_import(row, status, imported_until, message, counts=None, note=""):
 			done += _(", {0} failed").format(counts["failed"])
 		result = "\n".join(p for p in (message, done, note.strip()) if p)
 	values = {"import_status": status, "import_result": result}
-	if imported_until:
+	if imported_until is not None:
 		values["imported_until"] = imported_until
 	frappe.db.set_value(CHANNEL, row.name, values, update_modified=False)
 	frappe.db.commit()
@@ -274,6 +343,16 @@ def _set_import(row, status, imported_until, message, counts=None, note=""):
 def sync_marketplace(marketplace: str, full: bool = False) -> dict:
 	"""Fetch one marketplace's orders and store them. Returns the counts."""
 	code = _code(marketplace)
+	try:
+		with _marketplace_lock(code, wait=LOCK_WAIT):
+			return _sync_marketplace(code, full)
+	except Busy:
+		# Another sync or the import held the marketplace the whole time; the
+		# next scheduled run tries again.
+		return {}
+
+
+def _sync_marketplace(code: str, full: bool) -> dict:
 	settings = frappe.get_doc(SETTINGS)
 	days = settings.recheck_days if full else settings.recent_days
 	days = min(max(int(days or 1), 1), 60)
@@ -285,15 +364,26 @@ def sync_marketplace(marketplace: str, full: bool = False) -> dict:
 	last_day = getdate(today())
 
 	window_start = first_day
+	window_days = WINDOW_DAYS
 	while window_start <= last_day:
-		window_end = min(getdate(add_days(window_start, WINDOW_DAYS - 1)), last_day)
+		window_end = min(getdate(add_days(window_start, window_days - 1)), last_day)
 		try:
 			answer = middleware_client.fetch_orders(code, window_start, window_end, view="full")["response"]
 		except Exception as exc:
 			frappe.db.rollback()
 			error = _plain(exc)
-			status = "Not Connected" if "not connected" in error.lower() else "Failed"
+			lower = error.lower()
+			if "in time" in lower and window_days > 1:
+				# Too slow for the timeout: try fewer days at once.
+				window_days = max(1, window_days // 2)
+				continue
+			not_connected = "not connected" in lower or "connect it again" in lower
+			status = "Not Connected" if not_connected else "Failed"
 			break
+		if answer.get("complete") is False and window_days > 1:
+			# More orders than one answer holds: ask for fewer days.
+			window_days = max(1, window_days // 2)
+			continue
 		orders = answer.get("orders") or []
 		counts["fetched"] += len(orders)
 		for order in orders:
@@ -308,10 +398,10 @@ def sync_marketplace(marketplace: str, full: bool = False) -> dict:
 					message=frappe.get_traceback(),
 				)
 		if answer.get("complete") is False:
-			error = _("The marketplace returned only part of the orders for {0} to {1}.").format(
-				window_start, window_end
-			)
+			status = "Failed"
+			error = _("The marketplace returned only part of the orders for {0}.").format(window_start)
 		window_start = getdate(add_days(window_end, 1))
+		window_days = WINDOW_DAYS
 
 	if status == "Success" and counts["failed"]:
 		status = "Failed"
@@ -337,7 +427,7 @@ def _record_result(code, full, started, status, counts, error):
 	values = {
 		"last_sync_at": started,
 		"last_status": status,
-		"last_result": result if status != "Not Connected" else _("Not connected in the middleware."),
+		"last_result": result if status != "Not Connected" else _("Not connected (or the connection expired) in the middleware."),
 		"last_error": error,
 	}
 	if full:
@@ -358,7 +448,8 @@ def _store_with_retry(order: dict) -> str:
 	the same moment (a database write conflict)."""
 	try:
 		return store_order(order)
-	except frappe.QueryDeadlockError:
+	except (frappe.QueryDeadlockError, frappe.TimestampMismatchError):
+		# e.g. your own code saved the same order at the same moment.
 		frappe.db.rollback()
 		return store_order(order)
 
@@ -369,11 +460,11 @@ def store_order(order: dict) -> str:
 	Returns "created", "updated" or "unchanged"."""
 	values, items = order_values(order)
 	values["sync_hash"] = _fingerprint(order)
-	name = frappe.db.get_value(ORDER, {"order_key": values["order_key"]}, ["name", "sync_hash"], as_dict=True)
+	existing = _existing(values)
 
-	if name and name.sync_hash == values["sync_hash"]:
+	if existing and existing.sync_hash == values["sync_hash"]:
 		return "unchanged"
-	if not name:
+	if not existing:
 		doc = frappe.new_doc(ORDER)
 		doc.update(values)
 		doc.set("items", items)
@@ -384,27 +475,80 @@ def store_order(order: dict) -> str:
 		except frappe.DuplicateEntryError:
 			# Stored by another job a moment ago: update it instead.
 			frappe.db.rollback()
-			name = frappe.db.get_value(ORDER, {"order_key": values["order_key"]}, ["name"], as_dict=True)
-			if not name:
+			existing = _existing(values)
+			if not existing:
 				raise
 
-	doc = frappe.get_doc(ORDER, name.name)
+	if not values.get("seller_id"):
+		# The middleware could not tell the seller this time: keep the one the
+		# order already has, so its users do not lose sight of it.
+		for field in ("seller", "seller_id", "order_key"):
+			values.pop(field, None)
+	name = _rename_if_needed(existing.name, values)
+	doc = frappe.get_doc(ORDER, name)
 	doc.update(values)
-	doc.set("items", items)
+	_update_items(doc, items)
 	doc.last_synced_at = now_datetime()
 	doc.save(ignore_permissions=True)
-	_rename_if_needed(doc)
 	return "updated"
 
 
-def _rename_if_needed(doc):
-	"""Give an order stored under an older name (before the seller ID was in
-	the name) its current one. Its history moves along."""
+def _order_key(code: str, seller_id: str | None, order_ref: str) -> str:
+	"""amazon:A20Z5SWVBVGY72:171-..., shopify:4967a2-2:<internal ID>: two sellers
+	may have the same order number, so the seller is part of the key."""
+	return f"{code}:{(seller_id or '').strip()}:{order_ref}"
+
+
+def _existing(values: dict):
+	"""The stored order for these values: by its key, or, when the middleware
+	sent no seller ID, the one order of that number on that marketplace."""
+	found = frappe.db.get_value(ORDER, {"order_key": values["order_key"]}, ["name", "sync_hash"], as_dict=True)
+	if found or values.get("seller_id"):
+		return found
+	code, _seller_part, ref = values["order_key"].split(":", 2)
+	ref = ref.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+	matches = frappe.get_all(
+		ORDER,
+		filters={"order_key": ["like", f"{code}:%:{ref}"]},
+		fields=["name", "sync_hash"],
+		limit=2,
+	)
+	return matches[0] if len(matches) == 1 else None
+
+
+def _update_items(doc, items: list[dict]):
+	"""Update the order's item rows in place, matched by the marketplace's
+	item ID (else SKU and position), so rows keep their names and anything
+	linked to a row stays linked. New items are added, gone ones removed."""
+
+	def key(row, position):
+		return row.get("item_id") or f"{row.get('sku') or ''}#{position}"
+
+	old = {key(row.as_dict(), n): row for n, row in enumerate(doc.items)}
+	rows = []
+	for n, item in enumerate(items):
+		row = old.pop(key(item, n), None)
+		if row is None:
+			row = doc.append("items", {})
+		row.update(item)
+		rows.append(row)
+	for n, row in enumerate(rows, start=1):
+		row.idx = n
+	doc.items = rows
+
+
+def _rename_if_needed(name: str, values: dict) -> str:
+	"""Give an order stored under an older name its current one, before it is
+	saved (so hooks on the save see the final name). Its history moves along."""
 	from frappe_ecom.oms.doctype.marketplace_order.marketplace_order import order_name
 
-	wanted = order_name(doc.marketplace, doc.seller_id, doc.order_id)
-	if wanted != doc.name and not frappe.db.exists(ORDER, wanted):
-		frappe.rename_doc(ORDER, doc.name, wanted, force=True, show_alert=False)
+	current = frappe.db.get_value(ORDER, name, ["marketplace", "seller_id", "order_id"], as_dict=True)
+	seller_id = values.get("seller_id") or current.seller_id
+	wanted = order_name(values.get("marketplace") or current.marketplace, seller_id, values.get("order_id"))
+	if wanted != name and not frappe.db.exists(ORDER, wanted):
+		frappe.rename_doc(ORDER, name, wanted, force=True, show_alert=False)
+		return wanted
+	return name
 
 
 def _seller(marketplace: str, seller_id: str | None) -> str | None:
@@ -441,13 +585,13 @@ def order_values(order: dict) -> tuple[dict, list[dict]]:
 	values = {
 		"marketplace": MARKETPLACES[code],
 		"seller": _seller(MARKETPLACES[code], order.get("seller_id")),
-		"seller_id": order.get("seller_id"),
+		"seller_id": (order.get("seller_id") or "").strip() or None,
 		"order_id": order_id,
 		"marketplace_order_id": internal_id,
 		# Shopify's internal ID never changes; elsewhere the order ID is the ID.
-		"order_key": f"{code}:{internal_id or order_id}",
+		"order_key": _order_key(code, order.get("seller_id"), internal_id or order_id),
 		"test_order": 1 if order.get("test") else 0,
-		"status": STATUSES.get(order.get("status"), "Open"),
+		"status": _status(order),
 		"marketplace_status": order.get("marketplace_status"),
 		"fulfillment_status": order.get("fulfillment_status"),
 		"ordered_at": _when(order.get("ordered_at")),
@@ -481,12 +625,13 @@ def order_values(order: dict) -> tuple[dict, list[dict]]:
 		"shipment_status": shipment.get("status"),
 		"shipped_at": _when(shipment.get("shipped_at")),
 		"delivered_at": _when(shipment.get("delivered_at")),
-		"raw_order": json.dumps(order, indent=1, sort_keys=True, ensure_ascii=False),
+		# Compact: every change is kept in the order's version history.
+		"raw_order": json.dumps(order, sort_keys=True, ensure_ascii=False, separators=(",", ":")),
 	}
 	items = [
 		{
 			"sku": item.get("sku"),
-			"title": (item.get("title") or "")[:140] or None,
+			"title": item.get("title"),
 			"quantity": flt(item.get("quantity")),
 			"unit_price": flt(item.get("unit_price")),
 			"line_total": flt(item.get("line_total")),
@@ -500,7 +645,41 @@ def order_values(order: dict) -> tuple[dict, list[dict]]:
 		}
 		for item in order.get("items") or []
 	]
-	return values, items
+	return _fit(ORDER, values), [_fit(ITEM, item) for item in items]
+
+
+ITEM = "Marketplace Order Item"
+
+
+def _fit(doctype: str, values: dict) -> dict:
+	"""Cut text to what each Data field holds (140 characters unless set
+	otherwise), so one long courier name or reason never stops an order."""
+	meta = frappe.get_meta(doctype)
+	for field, value in values.items():
+		df = meta.get_field(field)
+		if df and df.fieldtype == "Data" and isinstance(value, str):
+			limit = df.length or 140
+			if len(value) > limit:
+				values[field] = value[: limit - 1] + "…"
+	return values
+
+
+def _status(order: dict) -> str:
+	"""The order's status. A status this app does not know yet is logged (once
+	per sync process) and stored as Open, its marketplace status kept."""
+	status = order.get("status")
+	if status in STATUSES:
+		return STATUSES[status]
+	if status not in _UNKNOWN_SEEN:
+		_UNKNOWN_SEEN.add(status)
+		frappe.log_error(
+			title=f"Order sync: unknown order status {status!r}",
+			message=f"{order.get('marketplace')} order {order.get('order_id')} was stored as Open.",
+		)
+	return "Open"
+
+
+_UNKNOWN_SEEN: set = set()
 
 
 def _fingerprint(order: dict) -> str:
@@ -528,8 +707,11 @@ def _when(value):
 	if not value:
 		return None
 	try:
-		utc = get_datetime(str(value).replace("Z", "+00:00"))
-		return convert_utc_to_system_timezone(utc.replace(tzinfo=None)).replace(tzinfo=None)
+		moment = get_datetime(str(value).replace("Z", "+00:00"))
+		if moment.tzinfo is not None:
+			# Any offset (+05:30, ...) to UTC first, then to the site's zone.
+			moment = moment.astimezone(timezone.utc).replace(tzinfo=None)
+		return convert_utc_to_system_timezone(moment).replace(tzinfo=None)
 	except Exception:
 		return None
 

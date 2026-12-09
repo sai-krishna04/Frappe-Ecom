@@ -75,7 +75,8 @@
    "label": "Marketplace",
    "options": "Amazon\nFlipkart\nShopify",
    "read_only": 1,
-   "reqd": 1
+   "reqd": 1,
+   "search_index": 1
   },
   {
    "fieldname": "seller",
@@ -92,7 +93,8 @@
    "fieldtype": "Data",
    "in_standard_filter": 1,
    "label": "Seller ID",
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "description": "The order ID the seller sees on the marketplace.",
@@ -101,7 +103,8 @@
    "in_standard_filter": 1,
    "label": "Order ID",
    "read_only": 1,
-   "reqd": 1
+   "reqd": 1,
+   "search_index": 1
   },
   {
    "description": "The marketplace's own internal ID, when it differs (Shopify).",
@@ -127,7 +130,8 @@
    "in_standard_filter": 1,
    "label": "Status",
    "options": "Pending\nOpen\nPartially Fulfilled\nFulfilled\nCancelled\nReturned",
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "fieldname": "marketplace_status",
@@ -150,7 +154,8 @@
    "fieldtype": "Datetime",
    "in_list_view": 1,
    "label": "Ordered At",
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "fieldname": "marketplace_updated_at",
@@ -188,14 +193,12 @@
    "fieldname": "phone",
    "fieldtype": "Data",
    "label": "Phone",
-   "options": "Phone",
    "read_only": 1
   },
   {
    "fieldname": "email",
    "fieldtype": "Data",
    "label": "Email",
-   "options": "Email",
    "read_only": 1
   },
   {
@@ -356,13 +359,13 @@
    "fieldname": "tracking_number",
    "fieldtype": "Data",
    "label": "Tracking Number",
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "fieldname": "tracking_url",
-   "fieldtype": "Data",
+   "fieldtype": "Small Text",
    "label": "Tracking URL",
-   "options": "URL",
    "read_only": 1
   },
   {
@@ -447,7 +450,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-03 10:00:00.000000",
+ "modified": "2026-12-09 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Oms",
  "name": "Marketplace Order",

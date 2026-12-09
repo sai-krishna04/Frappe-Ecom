@@ -154,17 +154,26 @@ def _error_message(response) -> str:
 	# 404: the marketplace is not connected. 502: the marketplace itself
 	# (Amazon, Flipkart, Shopify) failed or refused. In both cases the
 	# middleware passes on the reason.
-	if status in (400, 404, 502):
-		fallback = {
-			404: _("Not found in the marketplace."),
-			502: _("The marketplace returned an error."),
-		}.get(status, _("The request was not valid."))
-		return _error_detail(response) or fallback
+	# The middleware explains every other error as {"error": "..."}: 400 bad
+	# request, 403, 404 not connected / not found, 429 / 503 / 504 busy or
+	# slow, 502 the marketplace itself failed.
+	fallback = {
+		400: _("The request was not valid."),
+		404: _("Not found in the marketplace."),
+		429: _("Too many requests for now; try again in a minute."),
+		502: _("The marketplace returned an error."),
+		503: _("The marketplace is having a temporary problem; try again in a minute."),
+		504: _("The marketplace did not answer in time; try again in a minute."),
+	}.get(status)
+	detail = _error_detail(response)
+	if detail or fallback:
+		return detail or fallback
 	return _("The marketplace middleware returned an error (HTTP {0}).").format(status)
 
 
 def _write_log(request_type, asked, url, shown_headers, started, response=None, data=None, error=None):
 	"""Add one row to Marketplace Request Log. A logging problem never breaks the fetch."""
+	pending_writes = frappe.db.transaction_writes
 	try:
 		if data is not None:
 			body = json.dumps(data, indent=1)
@@ -197,9 +206,10 @@ def _write_log(request_type, asked, url, shown_headers, started, response=None, 
 				"response": body,
 			}
 		).insert(ignore_permissions=True)
-		# Saved straight away: a failed fetch raises an error afterwards, which
-		# would otherwise undo this row.
-		if not frappe.flags.in_test:
+		# Saved straight away (a failed fetch raises an error afterwards, which
+		# would otherwise undo this row), but only when that commits nothing
+		# else: called inside someone's unfinished work, the row waits for it.
+		if not frappe.flags.in_test and not pending_writes:
 			frappe.db.commit()
 	except Exception:
 		frappe.log_error(title="Could not write Marketplace Request Log")
