@@ -42,7 +42,8 @@ def fetch_orders(marketplace: str, from_date, to_date, view: str | None = None):
 	from_date, to_date = getdate(from_date), getdate(to_date)
 	if from_date > to_date:
 		frappe.throw(_("From Date cannot be after To Date."))
-	if date_diff(to_date, from_date) > MAX_RANGE_DAYS:
+	# Both days count, as the middleware counts them: 1 to 60 is 60 days.
+	if date_diff(to_date, from_date) + 1 > MAX_RANGE_DAYS:
 		frappe.throw(_("Date range cannot exceed {0} days.").format(MAX_RANGE_DAYS))
 
 	return _get(
