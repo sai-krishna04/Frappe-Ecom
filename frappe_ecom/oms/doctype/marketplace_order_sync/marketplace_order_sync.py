@@ -18,11 +18,25 @@ class MarketplaceOrderSync(Document):
 			frappe.throw(_("Recent Sync: Days must be between 1 and 60."))
 		if not 1 <= (self.recheck_days or 0) <= 60:
 			frappe.throw(_("Daily Re-check: Days must be between 1 and 60."))
+		# A marketplace can be listed once per seller account. A row without a
+		# seller ID means "the only account there", so it cannot sit beside
+		# rows naming accounts of the same marketplace.
 		seen = set()
 		for row in self.channels:
-			if row.marketplace in seen:
-				frappe.throw(_("{0} is listed twice.").format(row.marketplace))
-			seen.add(row.marketplace)
+			row.seller_id = (row.seller_id or "").strip()
+			key = (row.marketplace, row.seller_id.lower())
+			if key in seen:
+				label = f"{row.marketplace} {row.seller_id}".strip()
+				frappe.throw(_("{0} is listed twice.").format(label))
+			seen.add(key)
+		for marketplace in {row.marketplace for row in self.channels}:
+			rows = [row for row in self.channels if row.marketplace == marketplace]
+			if len(rows) > 1 and any(not row.seller_id for row in rows):
+				frappe.throw(
+					_("{0} is listed more than once: give every {0} row its Seller ID (use Load Sellers).").format(
+						marketplace
+					)
+				)
 
 	def before_save(self):
 		self.keep_live_status()

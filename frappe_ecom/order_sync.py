@@ -7,10 +7,12 @@ middleware and keep one Marketplace Order per order.
                                       delivered, cancelled, returned)
     on request        sync_now()      the "Sync Now" buttons
 
-Each marketplace syncs in its own background job. The 15-minute sync and the
-daily re-check have separate jobs (so neither crowds out the other), and every
-sync or import of one marketplace holds that marketplace's lock in Redis, so
-two of them never run at the same time, on any worker or host.
+Each row of Marketplace Order Sync's table is one seller account (a
+marketplace and, when the organization has several there, the seller ID) and
+syncs in its own background job. The 15-minute sync and the daily re-check
+have separate jobs (so neither crowds out the other), and every sync or
+import of one seller account holds that account's lock in Redis, so two of
+them never run at the same time, on any worker or host.
 
 No order is stored twice: each order has a unique `order_key`
 (marketplace:seller ID:internal ID) and a unique name
@@ -22,6 +24,7 @@ pending -> shipped -> delivered ...).
 
 import hashlib
 import json
+import re
 from contextlib import contextmanager
 from datetime import timezone
 
@@ -65,48 +68,70 @@ def sync_recheck():
 
 
 @frappe.whitelist()
-def sync_now(marketplace: str | None = None, full: int | str = 0):
-	"""The "Sync Now" / "Re-check Now" buttons. Queues the sync and returns."""
+def sync_now(marketplace: str | None = None, full: int | str = 0, seller_id: str | None = None):
+	"""The "Sync Now" / "Re-check Now" buttons. Queues the sync and returns.
+
+	Every enabled seller account, or those of one marketplace (and seller)."""
 	frappe.only_for("System Manager")
 	full = bool(int(full or 0))
-	codes = [_code(marketplace)] if marketplace else _enabled_codes()
-	if not codes:
-		frappe.throw(_("No marketplace is enabled in {0}.").format(SETTINGS))
-	queued = [code for code in codes if _enqueue(code, full)]
+	channels = _chosen_channels(marketplace, seller_id)
+	queued = [channel for channel in channels if _enqueue(*channel, full)]
 	if not queued:
 		return _("A sync is already running for these marketplaces.")
-	names = ", ".join(MARKETPLACES[code] for code in queued)
+	names = ", ".join(_label(*channel) for channel in queued)
 	return _("Sync queued for {0}. Refresh in a minute to see the result.").format(names)
+
+
+def _chosen_channels(marketplace: str | None, seller_id: str | None) -> list[tuple[str, str]]:
+	channels = _enabled_channels()
+	if marketplace:
+		code = _code(marketplace)
+		channels = [c for c in channels if c[0] == code]
+		if seller_id is not None:
+			channels = [c for c in channels if c[1] == (seller_id or "").strip()]
+	if not channels:
+		frappe.throw(_("No marketplace is enabled in {0}.").format(SETTINGS))
+	return channels
 
 
 def _enqueue_all(full: bool):
 	settings = frappe.get_cached_doc(SETTINGS)
 	if not settings.enable_sync:
 		return
-	for code in _enabled_codes():
-		_enqueue(code, full)
+	for code, seller in _enabled_channels():
+		_enqueue(code, seller, full)
 
 
-def _enabled_codes() -> list[str]:
+def _enabled_channels() -> list[tuple[str, str]]:
+	"""(marketplace code, seller ID or "") of every enabled row."""
 	settings = frappe.get_doc(SETTINGS)
 	settings.add_missing_channels()
-	return [_code(row.marketplace) for row in settings.channels if row.enabled]
+	return [(_code(row.marketplace), (row.seller_id or "").strip()) for row in settings.channels if row.enabled]
 
 
-def _sync_job(code: str, full: bool) -> str:
-	return f"ecom-order-{'recheck' if full else 'sync'}-{code}"
+def _label(code: str, seller: str) -> str:
+	return f"{MARKETPLACES[code]} {seller}" if seller else MARKETPLACES[code]
 
 
-def _enqueue(code: str, full: bool) -> bool:
-	"""Queue one marketplace's sync unless the same kind of sync is already
-	queued or running, or that marketplace's past-orders import is running
-	(it covers the same orders and shares the marketplace's rate limit).
+def _job_part(code: str, seller: str) -> str:
+	"""amazon, or amazon-<seller> with anything unusual replaced."""
+	return f"{code}-{re.sub(r'[^A-Za-z0-9._-]', '_', seller)}" if seller else code
+
+
+def _sync_job(code: str, seller: str, full: bool) -> str:
+	return f"ecom-order-{'recheck' if full else 'sync'}-{_job_part(code, seller)}"
+
+
+def _enqueue(code: str, seller: str, full: bool) -> bool:
+	"""Queue one seller account's sync unless the same kind of sync is already
+	queued or running, or that account's past-orders import is running (it
+	covers the same orders and shares the account's rate limit).
 
 	The 15-minute sync and the daily re-check are separate jobs: if one is
-	running when the other is due, the other waits for the marketplace lock
+	running when the other is due, the other waits for the account's lock
 	instead of being skipped."""
-	job_id = _sync_job(code, full)
-	if frappe.utils.background_jobs.is_job_enqueued(job_id) or _importing(code):
+	job_id = _sync_job(code, seller, full)
+	if frappe.utils.background_jobs.is_job_enqueued(job_id) or _importing(code, seller):
 		return False
 	frappe.enqueue(
 		"frappe_ecom.order_sync.sync_marketplace",
@@ -116,8 +141,54 @@ def _enqueue(code: str, full: bool) -> bool:
 		deduplicate=True,
 		marketplace=code,
 		full=full,
+		seller_id=seller,
 	)
 	return True
+
+
+@frappe.whitelist()
+def load_sellers() -> str:
+	"""The "Load Sellers" button: ask the middleware which seller accounts
+	this site's organization has connected, and give each its own row in
+	Marketplace Order Sync (and its Marketplace Seller record).
+
+	A row of that marketplace still without a seller ID is used for the first
+	account found; rows of accounts no longer connected are left as they are
+	and named in the answer."""
+	frappe.only_for("System Manager")
+	sellers = middleware_client.list_sellers()
+	settings = frappe.get_doc(SETTINGS)
+	settings.add_missing_channels()
+	added, found = [], set()
+	for entry in sellers:
+		code = (entry.get("marketplace") or "").lower()
+		seller = (entry.get("seller_id") or "").strip()
+		if code not in MARKETPLACES or not seller:
+			continue
+		found.add((code, seller))
+		_seller(MARKETPLACES[code], seller)
+		if any(_is_row(row, code, seller) for row in settings.channels):
+			continue
+		blank = next((row for row in settings.channels if _is_row(row, code, "")), None)
+		if blank:
+			blank.seller_id = seller
+		else:
+			settings.append("channels", {"marketplace": MARKETPLACES[code], "seller_id": seller, "enabled": 1})
+		added.append(_label(code, seller))
+	settings.save()
+	missing = [
+		_label(_code(row.marketplace), row.seller_id)
+		for row in settings.channels
+		if row.seller_id and (_code(row.marketplace), row.seller_id.strip()) not in found
+	]
+	# Seller IDs come from outside: shown as text, never as HTML.
+	esc = frappe.utils.escape_html
+	parts = [_("{0} seller account(s) connected in the middleware.").format(len(found))]
+	if added:
+		parts.append(_("Added: {0}.").format(esc(", ".join(added))))
+	if missing:
+		parts.append(_("Not connected any more (left as they are): {0}.").format(esc(", ".join(missing))))
+	return " ".join(parts)
 
 
 def _code(marketplace: str | None) -> str:
@@ -142,25 +213,23 @@ MAX_WINDOW_TRIES = 10
 
 
 @frappe.whitelist()
-def import_now(marketplace: str | None = None):
+def import_now(marketplace: str | None = None, seller_id: str | None = None):
 	"""The "Import All Past Orders" button."""
 	frappe.only_for("System Manager")
-	codes = [_code(marketplace)] if marketplace else _enabled_codes()
-	if not codes:
-		frappe.throw(_("No marketplace is enabled in {0}.").format(SETTINGS))
 	queued = []
-	for code in codes:
-		if _importing(code):
+	for code, seller in _chosen_channels(marketplace, seller_id):
+		if _importing(code, seller):
 			continue
 		frappe.enqueue(
 			"frappe_ecom.order_sync.import_history",
 			queue="long",
 			timeout=IMPORT_TIMEOUT,
-			job_id=_import_job(code),
+			job_id=_import_job(code, seller),
 			deduplicate=True,
 			marketplace=code,
+			seller_id=seller,
 		)
-		queued.append(MARKETPLACES[code])
+		queued.append(_label(code, seller))
 	if not queued:
 		return _("The import is already running.")
 	return _("Importing past orders from {0} in the background. Progress shows in the Marketplaces table.").format(
@@ -168,21 +237,21 @@ def import_now(marketplace: str | None = None):
 	)
 
 
-def _import_job(code: str) -> str:
-	return f"ecom-order-import-{code}"
+def _import_job(code: str, seller: str = "") -> str:
+	return f"ecom-order-import-{_job_part(code, seller)}"
 
 
 class Busy(Exception):
-	"""Another sync or import of the same marketplace holds its lock."""
+	"""Another sync or import of the same seller account holds its lock."""
 
 
 @contextmanager
-def _marketplace_lock(code: str, wait: float):
-	"""One sync or import per marketplace at a time, across every worker and
-	host (a Redis lock). Waits up to `wait` seconds, then raises Busy. The lock
-	expires on its own if its holder dies."""
+def _marketplace_lock(code: str, seller: str, wait: float):
+	"""One sync or import per seller account at a time, across every worker
+	and host (a Redis lock). Waits up to `wait` seconds, then raises Busy. The
+	lock expires on its own if its holder dies."""
 	lock = frappe.cache.lock(
-		frappe.cache.make_key(f"ecom-order-lock:{code}"),
+		frappe.cache.make_key(f"ecom-order-lock:{_job_part(code, seller)}"),
 		timeout=IMPORT_TIMEOUT + 600,
 		blocking_timeout=wait,
 	)
@@ -197,28 +266,30 @@ def _marketplace_lock(code: str, wait: float):
 			pass  # expired meanwhile
 
 
-def _importing(code: str) -> bool:
-	return frappe.utils.background_jobs.is_job_enqueued(_import_job(code))
+def _importing(code: str, seller: str = "") -> bool:
+	return frappe.utils.background_jobs.is_job_enqueued(_import_job(code, seller))
 
 
-def import_history(marketplace: str, from_date: str | None = None) -> dict:
-	"""Store every order of one marketplace from `import_from_date` to today.
+def import_history(marketplace: str, from_date: str | None = None, seller_id: str | None = None) -> dict:
+	"""Store every order of one seller account from `import_from_date` to today.
 
-	Only one import per marketplace runs at a time, however it was started."""
-	code = _code(marketplace)
+	Only one import per account runs at a time, however it was started."""
+	code, seller = _code(marketplace), (seller_id or "").strip()
 	try:
-		with _marketplace_lock(code, wait=LOCK_WAIT):
-			return _import_history(code, from_date)
+		with _marketplace_lock(code, seller, wait=LOCK_WAIT):
+			return _import_history(code, seller, from_date)
 	except Busy:
-		_set_import(_channel_row(code), "Failed", None, _("Another sync of this marketplace kept running; try again."))
+		_set_import(
+			_channel_row(code, seller), "Failed", None, _("Another sync of this marketplace kept running; try again.")
+		)
 		return {}
 
 
-def _import_history(code: str, from_date: str | None = None) -> dict:
+def _import_history(code: str, seller: str = "", from_date: str | None = None) -> dict:
 	import time
 
 	settings = frappe.get_doc(SETTINGS)
-	row = _channel_row(code)
+	row = _channel_row(code, seller)
 	# `from_date` overrides the setting for this run (e.g. one marketplace's
 	# whole history).
 	first_day = getdate(from_date or settings.import_from_date or add_days(today(), -730))
@@ -243,7 +314,7 @@ def _import_history(code: str, from_date: str | None = None) -> dict:
 	while start <= last_day:
 		end = min(getdate(add_days(start, window_days - 1)), last_day)
 		try:
-			answer = middleware_client.fetch_orders(code, start, end, view="full")["response"]
+			answer = middleware_client.fetch_orders(code, start, end, view="full", seller_id=seller)["response"]
 		except Exception as exc:
 			frappe.db.rollback()
 			error = _plain(exc)
@@ -283,7 +354,7 @@ def _import_history(code: str, from_date: str | None = None) -> dict:
 				frappe.db.rollback()
 				counts["failed"] += 1
 				frappe.log_error(
-					title=f"Order import: could not store a {MARKETPLACES[code]} order",
+					title=f"Order import: could not store a {_label(code, seller)} order",
 					message=frappe.get_traceback(),
 				)
 		if answer.get("complete") is False or counts["failed"] > failed_before:
@@ -311,14 +382,21 @@ def _last_good_day(first_gap, next_start):
 	return day
 
 
-def _channel_row(code: str):
+def _is_row(row, code: str, seller: str) -> bool:
+	return row.marketplace == MARKETPLACES[code] and (row.seller_id or "").strip() == seller
+
+
+def _channel_row(code: str, seller: str = ""):
+	"""The table row of this seller account (added if missing)."""
 	settings = frappe.get_doc(SETTINGS)
-	row = next((r for r in settings.channels if r.marketplace == MARKETPLACES[code]), None)
+	row = next((r for r in settings.channels if _is_row(r, code, seller)), None)
 	if row is None or row.is_new():
 		settings.add_missing_channels()
+		if not any(_is_row(r, code, seller) for r in settings.channels):
+			settings.append("channels", {"marketplace": MARKETPLACES[code], "seller_id": seller, "enabled": 1})
 		settings.save(ignore_permissions=True)
 		frappe.db.commit()
-		row = next(r for r in settings.channels if r.marketplace == MARKETPLACES[code])
+		row = next(r for r in settings.channels if _is_row(r, code, seller))
 	return row
 
 
@@ -340,19 +418,19 @@ def _set_import(row, status, imported_until, message, counts=None, note=""):
 # ---------------------------------------------------------------- the sync
 
 
-def sync_marketplace(marketplace: str, full: bool = False) -> dict:
-	"""Fetch one marketplace's orders and store them. Returns the counts."""
-	code = _code(marketplace)
+def sync_marketplace(marketplace: str, full: bool = False, seller_id: str | None = None) -> dict:
+	"""Fetch one seller account's orders and store them. Returns the counts."""
+	code, seller = _code(marketplace), (seller_id or "").strip()
 	try:
-		with _marketplace_lock(code, wait=LOCK_WAIT):
-			return _sync_marketplace(code, full)
+		with _marketplace_lock(code, seller, wait=LOCK_WAIT):
+			return _sync_marketplace(code, full, seller)
 	except Busy:
 		# Another sync or the import held the marketplace the whole time; the
 		# next scheduled run tries again.
 		return {}
 
 
-def _sync_marketplace(code: str, full: bool) -> dict:
+def _sync_marketplace(code: str, full: bool, seller: str = "") -> dict:
 	settings = frappe.get_doc(SETTINGS)
 	days = settings.recheck_days if full else settings.recent_days
 	days = min(max(int(days or 1), 1), 60)
@@ -368,7 +446,9 @@ def _sync_marketplace(code: str, full: bool) -> dict:
 	while window_start <= last_day:
 		window_end = min(getdate(add_days(window_start, window_days - 1)), last_day)
 		try:
-			answer = middleware_client.fetch_orders(code, window_start, window_end, view="full")["response"]
+			answer = middleware_client.fetch_orders(
+				code, window_start, window_end, view="full", seller_id=seller
+			)["response"]
 		except Exception as exc:
 			frappe.db.rollback()
 			error = _plain(exc)
@@ -394,7 +474,7 @@ def _sync_marketplace(code: str, full: bool) -> dict:
 				frappe.db.rollback()
 				counts["failed"] += 1
 				frappe.log_error(
-					title=f"Order sync: could not store a {MARKETPLACES[code]} order",
+					title=f"Order sync: could not store a {_label(code, seller)} order",
 					message=frappe.get_traceback(),
 				)
 		if answer.get("complete") is False:
@@ -406,21 +486,16 @@ def _sync_marketplace(code: str, full: bool) -> dict:
 	if status == "Success" and counts["failed"]:
 		status = "Failed"
 		error = error or _("{0} order(s) could not be stored; see Error Log.").format(counts["failed"])
-	_record_result(code, full, started, status, counts, error)
+	_record_result(code, full, started, status, counts, error, seller)
 	return counts
 
 
-def _record_result(code, full, started, status, counts, error):
-	"""Write the result on the marketplace's row in Marketplace Order Sync.
+def _record_result(code, full, started, status, counts, error, seller=""):
+	"""Write the result on the seller account's row in Marketplace Order Sync.
 
-	Written straight to the row, so syncs of different marketplaces running at
-	the same time do not overwrite each other's results."""
-	settings = frappe.get_doc(SETTINGS)
-	row = next((r for r in settings.channels if r.marketplace == MARKETPLACES[code]), None)
-	if row is None or row.is_new():
-		settings.add_missing_channels()
-		settings.save(ignore_permissions=True)
-		row = next(r for r in settings.channels if r.marketplace == MARKETPLACES[code])
+	Written straight to the row, so syncs of different accounts running at the
+	same time do not overwrite each other's results."""
+	row = _channel_row(code, seller)
 	result = _("{fetched} fetched: {created} new, {updated} updated, {unchanged} unchanged").format(**counts)
 	if counts["failed"]:
 		result += _(", {0} failed").format(counts["failed"])

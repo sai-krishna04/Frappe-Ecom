@@ -19,6 +19,7 @@
   "to_date",
   "column_break_asked",
   "order_id",
+  "seller_id",
   "section_result",
   "source",
   "order_count",
@@ -45,7 +46,7 @@
    "fieldtype": "Select",
    "label": "Request Type",
    "read_only": 1,
-   "options": "Date Range\nOrder ID",
+   "options": "Date Range\nOrder ID\nSellers\nShopify Connect\nShopify Status",
    "in_list_view": 1,
    "in_standard_filter": 1
   },
@@ -120,6 +121,12 @@
    "read_only": 1
   },
   {
+   "fieldname": "seller_id",
+   "fieldtype": "Data",
+   "label": "Seller ID",
+   "read_only": 1
+  },
+  {
    "fieldname": "section_result",
    "fieldtype": "Section Break",
    "label": "Result"
@@ -188,7 +195,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-24 17:00:00.000000",
+ "modified": "2026-12-09 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Oms",
  "name": "Marketplace Request Log",

@@ -31,11 +31,16 @@ MARKETPLACES = ("amazon", "flipkart", "shopify")
 MAX_RANGE_DAYS = 60
 
 
-def fetch_orders(marketplace: str, from_date, to_date, view: str | None = None):
+def fetch_orders(
+	marketplace: str, from_date, to_date, view: str | None = None, seller_id: str | None = None
+):
 	"""Orders for one marketplace placed between two dates (inclusive).
 
 	`view`: None or "summary" for the short order format, "full" for every
-	field (raw marketplace order included)."""
+	field (raw marketplace order included).
+	`seller_id`: which of the organization's seller accounts on that
+	marketplace (for Shopify the store, e.g. my-store). Needed only when the
+	organization has more than one there; see `list_sellers`."""
 	marketplace = _clean_marketplace(marketplace)
 	if not from_date or not to_date:
 		frappe.throw(_("From Date and To Date are required."))
@@ -53,14 +58,15 @@ def fetch_orders(marketplace: str, from_date, to_date, view: str | None = None):
 			"from_date": from_date.isoformat(),
 			"to_date": to_date.isoformat(),
 			**_view(view),
+			**_seller(seller_id),
 		},
 		"Date Range",
 	)
 
 
-def fetch_order(marketplace: str, order_id: str, view: str | None = None):
+def fetch_order(marketplace: str, order_id: str, view: str | None = None, seller_id: str | None = None):
 	"""One order from one marketplace, by the marketplace's order ID (see
-	fetch_orders for `view`)."""
+	fetch_orders for `view` and `seller_id`)."""
 	marketplace = _clean_marketplace(marketplace)
 	order_id = (order_id or "").strip()
 	if not order_id:
@@ -69,10 +75,37 @@ def fetch_order(marketplace: str, order_id: str, view: str | None = None):
 	# The order ID travels in the path; it is passed again only for the log.
 	return _get(
 		f"/api/orders/{quote(order_id, safe='')}",
-		{"marketplace": marketplace, **_view(view)},
+		{"marketplace": marketplace, **_view(view), **_seller(seller_id)},
 		"Order ID",
 		order_id=order_id,
 	)
+
+
+def list_sellers() -> list[dict]:
+	"""Every seller account this site's organization has connected in the
+	middleware: [{"marketplace": "amazon", "seller_id": "A20Z...", ...}, ...]."""
+	return _get("/api/sellers", {}, "Sellers")["response"].get("sellers") or []
+
+
+def shopify_connect(shop: str) -> dict:
+	"""Start connecting a Shopify store to this site's organization. The
+	answer's `authorize_url` is where the store's owner approves the app."""
+	shop = (shop or "").strip()
+	if not shop:
+		frappe.throw(_("Enter the store's address, for example my-store.myshopify.com."))
+	return _request("POST", "/api/shopify/connect", {}, "Shopify Connect", body={"shop": shop})["response"]
+
+
+def shopify_status(shop: str | None = None) -> dict:
+	"""The state of the organization's Shopify stores (`stores`), and of the
+	one named by `shop` (or the only one)."""
+	params = {"shop": shop.strip()} if shop and shop.strip() else {}
+	return _get("/api/shopify/status", params, "Shopify Status")["response"]
+
+
+def _seller(seller_id: str | None) -> dict:
+	seller_id = (seller_id or "").strip()
+	return {"seller_id": seller_id} if seller_id else {}
 
 
 def _view(view: str | None) -> dict:
@@ -91,6 +124,17 @@ def _clean_marketplace(marketplace: str) -> str:
 
 
 def _get(path: str, params: dict, request_type: str, order_id: str | None = None):
+	return _request("GET", path, params, request_type, order_id=order_id)
+
+
+def _request(
+	method: str,
+	path: str,
+	params: dict,
+	request_type: str,
+	order_id: str | None = None,
+	body: dict | None = None,
+):
 	"""Send one request to the middleware and record it in Marketplace Request Log."""
 	settings = frappe.get_single(SETTINGS)
 	secret = settings.get_password("api_secret", raise_exception=False)
@@ -110,9 +154,11 @@ def _get(path: str, params: dict, request_type: str, order_id: str | None = None
 	asked = {**params, "order_id": order_id}
 
 	try:
-		response = requests.get(
+		response = requests.request(
+			method,
 			url,
 			params=params,
+			json=body,
 			headers=headers,
 			timeout=settings.timeout_seconds or 30,
 			# Never follow a redirect: it could carry the secret to another host.
@@ -120,7 +166,9 @@ def _get(path: str, params: dict, request_type: str, order_id: str | None = None
 		)
 	except requests.RequestException as error:
 		message = _("Could not reach the marketplace middleware. Try again later.")
-		_write_log(request_type, asked, url, shown_headers, started, error=f"{message} ({type(error).__name__})")
+		_write_log(
+			request_type, asked, url, shown_headers, started, error=f"{message} ({type(error).__name__})", method=method
+		)
 		frappe.throw(message)
 
 	try:
@@ -130,15 +178,15 @@ def _get(path: str, params: dict, request_type: str, order_id: str | None = None
 	sent_url = response.request.url
 
 	if response.status_code == 200 and data is not None:
-		_write_log(request_type, asked, sent_url, shown_headers, started, response, data)
+		_write_log(request_type, asked, sent_url, shown_headers, started, response, data, method=method)
 		return {
-			"request": {"method": "GET", "url": sent_url, "headers": shown_headers},
+			"request": {"method": method, "url": sent_url, "headers": shown_headers},
 			"status": response.status_code,
 			"response": data,
 		}
 
 	message = _error_message(response)
-	_write_log(request_type, asked, sent_url, shown_headers, started, response, data, message)
+	_write_log(request_type, asked, sent_url, shown_headers, started, response, data, message, method=method)
 	frappe.throw(message)
 
 
@@ -172,7 +220,9 @@ def _error_message(response) -> str:
 	return _("The marketplace middleware returned an error (HTTP {0}).").format(status)
 
 
-def _write_log(request_type, asked, url, shown_headers, started, response=None, data=None, error=None):
+def _write_log(
+	request_type, asked, url, shown_headers, started, response=None, data=None, error=None, method="GET"
+):
 	"""Add one row to Marketplace Request Log. A logging problem never breaks the fetch."""
 	pending_writes = frappe.db.transaction_writes
 	try:
@@ -198,10 +248,11 @@ def _write_log(request_type, asked, url, shown_headers, started, response=None, 
 				"from_date": asked.get("from_date"),
 				"to_date": asked.get("to_date"),
 				"order_id": asked.get("order_id"),
+				"seller_id": asked.get("seller_id") or answer.get("seller_id"),
 				"source": answer.get("source"),
 				"order_count": answer.get("count", 1 if answer.get("order") else 0),
 				"error": frappe.utils.strip_html(error) if error else None,
-				"method": "GET",
+				"method": method,
 				"url": url,
 				"request_headers": json.dumps(shown_headers, indent=1),
 				"response": body,

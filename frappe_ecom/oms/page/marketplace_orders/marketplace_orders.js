@@ -82,6 +82,9 @@ class MarketplaceOrders {
 						<button type="button" data-value="order">${__("Order ID")}</button>
 					</div>
 				</div>
+				<div class="mo-inputs mo-seller">
+					<div class="mo-control mo-control-wide" data-control="seller"></div>
+				</div>
 				<div class="mo-inputs mo-by-range">
 					<div class="mo-control" data-control="from_date"></div>
 					<div class="mo-control" data-control="to_date"></div>
@@ -114,11 +117,23 @@ class MarketplaceOrders {
 			label: __("Order ID"),
 			placeholder: __("Paste the marketplace's order ID"),
 		});
+		// Needed only when there are several accounts on the marketplace.
+		this.seller = control("seller", {
+			fieldtype: "Link",
+			options: "Marketplace Seller",
+			label: __("Seller"),
+			placeholder: __("Any (if there is only one)"),
+			get_query: () => ({ filters: { marketplace: this.marketplace_label() } }),
+		});
 		this.set_range(6);
 
 		$card.on("click", ".mo-seg button", (e) => {
 			const $button = $(e.currentTarget);
-			this[$button.parent().data("name")] = $button.data("value");
+			const name = $button.parent().data("name");
+			if (name === "marketplace" && this.marketplace !== $button.data("value")) {
+				this.seller.set_value("");
+			}
+			this[name] = $button.data("value");
 			this.refresh_filters();
 		});
 		$card.on("click", ".mo-presets button", (e) => this.set_range($(e.currentTarget).data("days")));
@@ -129,6 +144,10 @@ class MarketplaceOrders {
 
 		this.$filters = $card;
 		this.refresh_filters();
+	}
+
+	marketplace_label() {
+		return (MARKETPLACES.find((m) => m.value === this.marketplace) || {}).label;
 	}
 
 	set_range(days_back) {
@@ -161,7 +180,7 @@ class MarketplaceOrders {
 				return;
 			}
 			method = "frappe_ecom.api.get_order";
-			args = { marketplace: this.marketplace, order_id };
+			args = { marketplace: this.marketplace, order_id, seller: this.seller.get_value() || null };
 		} else {
 			const from_date = this.from_date.get_value();
 			const to_date = this.to_date.get_value();
@@ -170,7 +189,7 @@ class MarketplaceOrders {
 				return;
 			}
 			method = "frappe_ecom.api.get_orders";
-			args = { marketplace: this.marketplace, from_date, to_date };
+			args = { marketplace: this.marketplace, from_date, to_date, seller: this.seller.get_value() || null };
 		}
 
 		this.set_loading(true);
