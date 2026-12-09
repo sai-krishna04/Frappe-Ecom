@@ -78,3 +78,20 @@ class TestMarketplaceOrderSync(IntegrationTestCase):
 		self.assertEqual(
 			order_sync._sync_job("amazon", "A 2/x", False), "ecom-order-sync-amazon-A_2_x"
 		)
+
+	def test_shipment_status_is_shown_in_common_words(self):
+		order = {
+			"marketplace": "amazon",
+			"order_id": "408-0000000-0000001",
+			"status": "fulfilled",
+			"shipment_status": "out_for_delivery",
+			"shipments": [{"status": "OUT_FOR_DELIVERY", "state": "out_for_delivery"}],
+		}
+		values, _items = order_sync.order_values(order)
+		self.assertEqual(values["shipment_status"], "Out For Delivery")
+		self.assertEqual(values["marketplace_shipment_status"], "OUT_FOR_DELIVERY")
+
+		# A word the middleware does not know: the marketplace's own is shown.
+		order["shipment_status"] = "unknown"
+		values, _items = order_sync.order_values(order)
+		self.assertEqual(values["shipment_status"], "OUT_FOR_DELIVERY")

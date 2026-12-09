@@ -697,7 +697,8 @@ def order_values(order: dict) -> tuple[dict, list[dict]]:
 		"carrier": shipment.get("carrier"),
 		"tracking_number": shipment.get("tracking_number"),
 		"tracking_url": shipment.get("tracking_url"),
-		"shipment_status": shipment.get("status"),
+		"shipment_status": _shipment_status(order) or shipment.get("status"),
+		"marketplace_shipment_status": shipment.get("status"),
 		"shipped_at": _when(shipment.get("shipped_at")),
 		"delivered_at": _when(shipment.get("delivered_at")),
 		# Compact: every change is kept in the order's version history.
@@ -761,6 +762,15 @@ def _fingerprint(order: dict) -> str:
 	"""Changes whenever anything in the order changes."""
 	text = json.dumps(order, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 	return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _shipment_status(order: dict) -> str | None:
+	"""Where the order's parcels are, in the middleware's common words
+	("out_for_delivery" -> "Out For Delivery"). None when it does not know."""
+	state = order.get("shipment_status")
+	if not state or state == "unknown":
+		return None
+	return str(state).replace("_", " ").title()
 
 
 def _latest_shipment(shipments: list[dict]) -> dict:

@@ -54,6 +54,7 @@
   "tracking_url",
   "column_break_shipment_dates",
   "shipment_status",
+  "marketplace_shipment_status",
   "shipped_at",
   "delivered_at",
   "section_items",
@@ -373,9 +374,18 @@
    "fieldtype": "Column Break"
   },
   {
+   "description": "Where the parcels are, the same words for every marketplace.",
    "fieldname": "shipment_status",
    "fieldtype": "Data",
+   "in_standard_filter": 1,
    "label": "Shipment Status",
+   "read_only": 1
+  },
+  {
+   "description": "The marketplace's own word for the latest shipment, e.g. PICKED_UP, ATTEMPTED_DELIVERY.",
+   "fieldname": "marketplace_shipment_status",
+   "fieldtype": "Data",
+   "label": "Marketplace Shipment Status",
    "read_only": 1
   },
   {
@@ -450,7 +460,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-09 12:00:00.000000",
+ "modified": "2026-12-09 17:32:48.547598",
  "modified_by": "Administrator",
  "module": "Oms",
  "name": "Marketplace Order",
