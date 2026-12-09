@@ -7,6 +7,7 @@
  "engine": "InnoDB",
  "field_order": [
   "marketplace",
+  "seller_id",
   "enabled",
   "last_sync_at",
   "last_full_sync_at",
@@ -26,6 +27,14 @@
    "label": "Marketplace",
    "options": "Amazon\nFlipkart\nShopify",
    "reqd": 1
+  },
+  {
+   "fieldname": "seller_id",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Seller ID",
+   "description": "Which seller account on this marketplace (for Shopify the store, e.g. my-store). Leave empty if there is only one; \"Load Sellers\" fills it in.",
+   "columns": 2
   },
   {
    "columns": 1,
@@ -60,7 +69,7 @@
    "read_only": 1
   },
   {
-   "columns": 2,
+   "columns": 1,
    "fieldname": "last_result",
    "fieldtype": "Small Text",
    "in_list_view": 1,
@@ -99,7 +108,7 @@
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-12-02 19:00:00.000000",
+ "modified": "2026-12-09 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Oms",
  "name": "Marketplace Sync Channel",

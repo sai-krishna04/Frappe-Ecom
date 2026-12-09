@@ -25,6 +25,17 @@ frappe.ui.form.on("Marketplace Order Sync", {
 					})
 			)
 		);
+		frm.add_custom_button(__("Load Sellers"), () =>
+			frappe.call({
+				method: "frappe_ecom.order_sync.load_sellers",
+				freeze: true,
+				freeze_message: __("Asking the middleware for the connected seller accounts..."),
+				callback: (r) => {
+					if (r.message) frappe.msgprint({ title: __("Sellers"), message: r.message, indicator: "blue" });
+					frm.reload_doc();
+				},
+			})
+		);
 		frm.add_custom_button(__("Marketplace Orders"), () => frappe.set_route("List", "Marketplace Order"));
 	},
 });

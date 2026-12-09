@@ -26,7 +26,8 @@
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "SKU",
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "columns": 4,
@@ -101,7 +102,8 @@
    "fieldname": "item_id",
    "fieldtype": "Data",
    "label": "Marketplace Item ID",
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "fieldname": "listing_id",
@@ -113,7 +115,7 @@
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-12-02 12:00:00.000000",
+ "modified": "2026-12-09 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Oms",
  "name": "Marketplace Order Item",

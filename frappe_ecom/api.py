@@ -2,6 +2,7 @@
 
 import frappe
 from frappe import _
+from frappe.rate_limiter import rate_limit
 
 from frappe_ecom import middleware_client
 from frappe_ecom.permissions import ROLE, allowed_sellers, sees_all
@@ -12,27 +13,39 @@ from frappe_ecom.permissions import ROLE, allowed_sellers, sees_all
 ALLOWED_ROLES = ("System Manager", ROLE)
 
 
+# Each live fetch costs marketplace rate limit shared by the whole site.
+LIVE_FETCHES_PER_MINUTE = 20
+
+
 @frappe.whitelist(methods=["GET"])
-def get_orders(marketplace: str, from_date: str, to_date: str):
-	"""Orders from one marketplace between two dates (YYYY-MM-DD, inclusive)."""
+@rate_limit(limit=LIVE_FETCHES_PER_MINUTE, seconds=60)
+def get_orders(marketplace: str, from_date: str, to_date: str, seller: str | None = None):
+	"""Orders from one marketplace between two dates (YYYY-MM-DD, inclusive).
+
+	`seller`: a Marketplace Seller, needed when the marketplace has several."""
 	frappe.only_for(ALLOWED_ROLES)
+	marketplace = _marketplace(marketplace)
 	mine = _my_seller_ids(marketplace)
-	result = middleware_client.fetch_orders(marketplace, from_date, to_date)
+	seller_id = _seller_choice(marketplace, seller, mine)
+	result = middleware_client.fetch_orders(marketplace, from_date, to_date, seller_id=seller_id)
 	if mine is not None:
 		answer = result.get("response") or {}
 		orders = [o for o in answer.get("orders") or [] if o.get("seller_id") in mine]
 		answer["orders"] = orders
 		if "count" in answer:
 			answer["count"] = len(orders)
-	return result
+	return _for_user(result)
 
 
 @frappe.whitelist(methods=["GET"])
-def get_order(marketplace: str, order_id: str):
+@rate_limit(limit=LIVE_FETCHES_PER_MINUTE, seconds=60)
+def get_order(marketplace: str, order_id: str, seller: str | None = None):
 	"""One order from one marketplace, by the marketplace's order ID."""
 	frappe.only_for(ALLOWED_ROLES)
+	marketplace = _marketplace(marketplace)
 	mine = _my_seller_ids(marketplace)
-	result = middleware_client.fetch_order(marketplace, order_id)
+	seller_id = _seller_choice(marketplace, seller, mine)
+	result = middleware_client.fetch_order(marketplace, order_id, seller_id=seller_id)
 	if mine is not None:
 		answer = result.get("response") or {}
 		order = answer.get("order")
@@ -41,6 +54,38 @@ def get_order(marketplace: str, order_id: str):
 			answer["order"] = None
 			if "found" in answer:
 				answer["found"] = False
+	return _for_user(result)
+
+
+def _seller_choice(marketplace: str, seller: str | None, mine: set[str] | None) -> str | None:
+	"""The seller ID to ask the middleware for: the chosen Marketplace
+	Seller's, else for a user who sees only one seller there, that one's.
+	None lets the middleware use the organization's only account."""
+	if seller:
+		found = frappe.db.get_value("Marketplace Seller", seller, ["marketplace", "seller_id"], as_dict=True)
+		if not found or (found.marketplace or "").lower() != marketplace:
+			frappe.throw(_("That seller is not on this marketplace."))
+		if mine is not None and found.seller_id not in mine:
+			frappe.throw(_("You have no access to that seller."), frappe.PermissionError)
+		return found.seller_id
+	if mine is not None and len(mine) == 1:
+		return next(iter(mine))
+	return None
+
+
+def _marketplace(marketplace: str) -> str:
+	"""amazon, flipkart or shopify; anything else is refused before it is
+	used anywhere (or shown back in a message)."""
+	from frappe_ecom.order_sync import _code
+
+	return _code(marketplace)
+
+
+def _for_user(result: dict) -> dict:
+	"""The answer for the browser. Only System Managers see the technical
+	part (the middleware's address and this site's middleware user ID)."""
+	if not sees_all():
+		result = {**result, "request": None}
 	return result
 
 
@@ -49,8 +94,44 @@ def _my_seller_ids(marketplace: str) -> set[str] | None:
 	marketplace the user may see (refused if there are none)."""
 	if sees_all():
 		return None
-	code = (marketplace or "").strip().lower()
-	mine = {s.seller_id for s in allowed_sellers() if s.marketplace.lower() == code}
+	mine = {s.seller_id for s in allowed_sellers() if s.marketplace.lower() == marketplace}
 	if not mine:
 		frappe.throw(_("You have no access to any {0} seller.").format(marketplace.title()), frappe.PermissionError)
 	return mine
+
+
+# ----------------------------------------------------------- Shopify stores
+#
+# Connecting a store: the middleware returns an address on Shopify where the
+# store's owner approves the app; Shopify then sends them back to the
+# middleware, which asks them to confirm and stores the tokens. Frappe only
+# starts it and shows the result.
+
+
+@frappe.whitelist(methods=["POST"])
+def shopify_connect(shop: str) -> dict:
+	"""Start connecting a Shopify store to this site's organization."""
+	frappe.only_for("System Manager")
+	answer = middleware_client.shopify_connect(shop)
+	url = answer.get("authorize_url") or ""
+	# Only ever an address on the store itself (or the middleware's local
+	# Shopify mock): never send the browser anywhere else.
+	shop = answer.get("shop") or ""
+	on_store = bool(shop) and url.startswith(f"https://{shop}/")
+	local_mock = url.startswith(("http://127.0.0.1", "http://localhost")) and "/mock/shopify/" in url
+	if not (on_store or local_mock):
+		frappe.throw(_("The middleware returned an unexpected address."))
+	return {"shop": answer.get("shop"), "authorize_url": url}
+
+
+@frappe.whitelist(methods=["GET"])
+def shopify_status(shop: str | None = None) -> dict:
+	"""The organization's Shopify stores and the state of each."""
+	frappe.only_for("System Manager")
+	answer = middleware_client.shopify_status(shop)
+	keep = ("status", "shop", "seller_id", "method", "mock", "scopes", "access_token_expires_at", "refresh_token_expires_at")
+	return {
+		"status": answer.get("status"),
+		"pending_shop": answer.get("pending_shop") or (answer.get("shop") if answer.get("status") == "pending" else None),
+		"stores": [{k: store.get(k) for k in keep} for store in answer.get("stores") or []],
+	}

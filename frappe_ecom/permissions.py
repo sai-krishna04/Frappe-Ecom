@@ -8,6 +8,9 @@ import frappe
 
 SELLER = "Marketplace Seller"
 ROLE = "Marketplace Seller User"
+CACHE_KEY = "ecom_allowed_sellers"
+# What a Marketplace Seller User may do with their own sellers' orders.
+READ_ONLY = {"read", "select", "report", "print", "export"}
 
 
 def sees_all(user: str | None = None) -> bool:
@@ -29,7 +32,7 @@ def allowed_sellers(user: str | None = None) -> list[dict]:
 			as_dict=True,
 		)
 
-	return frappe.cache.hget("oms_allowed_sellers", user, load)
+	return frappe.cache.hget(CACHE_KEY, user, load)
 
 
 def _in_list(column: str, user: str) -> str:
@@ -53,16 +56,22 @@ def seller_query(user: str | None = None) -> str:
 # has_permission: checked when one document is opened, printed or exported.
 def order_has_permission(doc, ptype=None, user=None) -> bool:
 	user = user or frappe.session.user
-	return sees_all(user) or doc.seller in {s.name for s in allowed_sellers(user)}
+	if sees_all(user):
+		return True
+	return (ptype or "read") in READ_ONLY and doc.seller in {s.name for s in allowed_sellers(user)}
 
 
 def seller_has_permission(doc, ptype=None, user=None) -> bool:
 	user = user or frappe.session.user
-	return sees_all(user) or doc.name in {s.name for s in allowed_sellers(user)}
+	if sees_all(user):
+		return True
+	return (ptype or "read") in READ_ONLY and doc.name in {s.name for s in allowed_sellers(user)}
 
 
 def clear_cache(doc=None, method=None):
-	frappe.cache.delete_key("oms_allowed_sellers")
+	"""Forget every user's allowed sellers (after a seller, its users or a
+	user changed)."""
+	frappe.cache.delete_key(CACHE_KEY)
 
 
 def ensure_role():

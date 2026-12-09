@@ -5,6 +5,7 @@ import frappe
 from frappe.model.document import Document
 
 from frappe_ecom.oms.doctype.marketplace_order.marketplace_order import order_name
+from frappe_ecom.permissions import clear_cache
 
 
 class MarketplaceSeller(Document):
@@ -17,5 +18,13 @@ class MarketplaceSeller(Document):
 		if not self.seller_name:
 			self.seller_name = f"{self.marketplace} {self.seller_id}"
 
+	# Who sees which seller is cached; any change to a seller clears it, so a
+	# removed user loses access straight away.
 	def on_update(self):
-		frappe.cache.delete_key("oms_allowed_sellers")
+		clear_cache()
+
+	def on_trash(self):
+		clear_cache()
+
+	def after_rename(self, old, new, merge=False):
+		clear_cache()
