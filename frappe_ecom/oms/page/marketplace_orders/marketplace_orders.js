@@ -2,12 +2,12 @@
 // middleware, either for a date range or by a single order ID, and show them
 // as a searchable table.
 //
-// The browser only talks to this site (oms.api.*). The middleware URL and API
+// The browser only talks to this site (frappe_ecom.api.*). The middleware URL and API
 // secret stay on the server, in Marketplace Middleware Settings.
 //
-// The middleware returns orders in each marketplace's own format. NORMALIZERS
-// (bottom of this file) turn each format into one common shape for display;
-// the untouched order is always available under "Raw JSON".
+// The middleware returns every marketplace's orders in one common format.
+// from_summary (bottom of this file) turns it into the shape this page draws;
+// the order exactly as the marketplace sent it stays under "Raw JSON".
 
 const MARKETPLACES = [
 	{ value: "amazon", label: "Amazon" },
@@ -18,6 +18,7 @@ const PRESETS = [
 	{ label: __("Today"), days: 0 },
 	{ label: __("Last 7 days"), days: 6 },
 	{ label: __("Last 30 days"), days: 29 },
+	{ label: __("Last 60 days"), days: 59 },
 ];
 // Rows drawn at once; "Show more" adds another batch.
 const PAGE_SIZE = 100;
@@ -156,7 +157,7 @@ class MarketplaceOrders {
 				this.order_id.$input.focus();
 				return;
 			}
-			method = "oms.api.get_order";
+			method = "frappe_ecom.api.get_order";
 			args = { marketplace: this.marketplace, order_id };
 		} else {
 			const from_date = this.from_date.get_value();
@@ -165,7 +166,7 @@ class MarketplaceOrders {
 				frappe.show_alert({ message: __("Enter both From and To dates."), indicator: "orange" });
 				return;
 			}
-			method = "oms.api.get_orders";
+			method = "frappe_ecom.api.get_orders";
 			args = { marketplace: this.marketplace, from_date, to_date };
 		}
 
@@ -225,9 +226,12 @@ class MarketplaceOrders {
 
 	show_orders(data, args, elapsed_ms) {
 		const response = data.response || {};
-		const normalize = NORMALIZERS[response.marketplace] || NORMALIZERS[args.marketplace];
-		const raw_orders = response.orders || (response.order ? [response.order] : []);
-		this.orders = raw_orders.map((raw, index) => ({ ...normalize(raw), raw, index }));
+		const list = response.orders || (response.order ? [response.order] : []);
+		this.orders = list.map((order, index) => ({
+			...from_summary(order),
+			raw: order.raw === undefined ? order : order.raw,
+			index,
+		}));
 		this.orders.sort((a, b) => (b.time || 0) - (a.time || 0));
 		this.shown = PAGE_SIZE;
 		this.data = data;
@@ -460,15 +464,37 @@ function row_html(order) {
 }
 
 function detail_html(order) {
+	const dash = '<span class="mo-sub">—</span>';
+	const cell = (value) => (value === null || value === undefined || value === "" ? dash : esc(value));
+	const money_cell = (money) => (money ? esc(format_money(money)) : dash);
 	const items = order.items
 		.map(
 			(item) => `<tr>
+				<td class="mo-num">${cell(item.serial)}</td>
 				<td>
-					<div>${esc(item.title || "—")}</div>
-					${item.sku ? `<div class="mo-sub mo-mono">${esc(item.sku)}</div>` : ""}
+					<div class="mo-item">
+						${item.image ? `<img class="mo-thumb" src="${esc(item.image)}" alt="" loading="lazy">` : ""}
+						<div>
+							<div>${esc(item.title || "—")}</div>
+							<div class="mo-sub mo-mono">${esc(join([item.sku ? `SKU ${item.sku}` : "", item.item_id ? `ID ${item.item_id}` : ""], " · ") || "—")}</div>
+						</div>
+					</div>
 				</td>
-				<td class="mo-num">${esc(item.qty)}</td>
-				<td class="mo-num mo-nowrap">${esc(format_money(item.amount))}</td>
+				<td>${cell(item.uom)}</td>
+				<td class="mo-num">${cell(item.qty)}</td>
+				<td class="mo-num mo-nowrap">${money_cell(item.price)}</td>
+				<td class="mo-num mo-nowrap">${money_cell(item.tax)}</td>
+			</tr>`
+		)
+		.join("");
+	const transactions = order.transactions
+		.map(
+			(t) => `<tr>
+				<td>${cell(t.type)}</td>
+				<td>${cell(t.method)}</td>
+				<td>${t.status ? status_pill(t.status) : dash}</td>
+				<td class="mo-nowrap">${cell(format_datetime(t.date))}</td>
+				<td class="mo-num mo-nowrap">${money_cell(t.amount)}</td>
 			</tr>`
 		)
 		.join("");
@@ -482,8 +508,19 @@ function detail_html(order) {
 			<div>
 				<h6>${__("Items")}</h6>
 				<table class="mo-items">
-					<thead><tr><th>${__("Item")}</th><th class="mo-num">${__("Qty")}</th><th class="mo-num">${__("Amount")}</th></tr></thead>
-					<tbody>${items || `<tr><td colspan="3" class="mo-sub">${__("No items in this order.")}</td></tr>`}</tbody>
+					<thead><tr>
+						<th class="mo-num">#</th><th>${__("Item")}</th><th>${__("UOM")}</th>
+						<th class="mo-num">${__("Qty")}</th><th class="mo-num">${__("Price")}</th><th class="mo-num">${__("Tax")}</th>
+					</tr></thead>
+					<tbody>${items || `<tr><td colspan="6" class="mo-sub">${__("No items in this order.")}</td></tr>`}</tbody>
+				</table>
+				<h6>${__("Transactions")}</h6>
+				<table class="mo-items">
+					<thead><tr>
+						<th>${__("Type")}</th><th>${__("Method")}</th><th>${__("Status")}</th>
+						<th>${__("Date")}</th><th class="mo-num">${__("Amount")}</th>
+					</tr></thead>
+					<tbody>${transactions || `<tr><td colspan="5" class="mo-sub">${__("No transactions.")}</td></tr>`}</tbody>
 				</table>
 			</div>
 			<div>
@@ -567,16 +604,22 @@ function error_text(r) {
 	return __("The request did not complete. Check your connection and try again.");
 }
 
-// ---------------------------------------------------------------- normalizers
-// Each takes one order exactly as the marketplace sent it and returns:
-//   { id, date, status, customer, items: [{ title, sku, qty, amount }],
-//     total, facts: [[label, value]], units, time, search }
+// ------------------------------------------------------------ order format
+// The middleware answers every marketplace in one short order format (see the
+// middleware's src/marketplace/summary.rs), the same fields for Amazon,
+// Flipkart and Shopify, null where the marketplace sent nothing:
+//   order_id, ordered_at, status, customer_name, phone, address,
+//   currency, total_amount, total_tax,
+//   items: [{ serial_no, item_id, sku, name, uom, quantity, unit_price, tax, image_url }],
+//   transactions: [{ transaction_id, type, amount, method, status, date }]
+// Amounts are decimal text in `currency`; times are UTC.
+// from_summary returns what this page draws:
+//   { id, date, status, customer, items: [...], total, transactions, facts, units, time, search }
 
 function to_money(amount, currency) {
 	const number = parseFloat(amount);
 	return isNaN(number) ? null : { amount: number, currency: currency || "" };
 }
-const amazon_money = (m) => (m ? to_money(m.amount, m.currencyCode) : null);
 const join = (parts, separator = ", ") => parts.filter(Boolean).join(separator);
 
 function finish(order) {
@@ -595,100 +638,56 @@ function finish(order) {
 	return order;
 }
 
-const NORMALIZERS = {
-	// Amazon Orders API 2026-01-01.
-	amazon(o) {
-		const fulfillment = o.fulfillment || {};
-		const address = (o.recipient || {}).deliveryAddress || {};
-		const channel = o.salesChannel || {};
-		const packages = (o.packages || []).map((p) =>
-			join([p.carrier, p.trackingNumber, pretty((p.packageStatus || {}).detailedStatus || (p.packageStatus || {}).status)], " · ")
-		);
-		return finish({
-			id: o.orderId,
-			date: o.createdTime,
-			status: fulfillment.fulfillmentStatus,
-			customer: (o.buyer || {}).buyerName || address.name,
-			items: (o.orderItems || []).map((item) => {
-				const product = item.product || {};
-				return {
-					title: product.title,
-					sku: product.sellerSku,
-					qty: item.quantityOrdered,
-					amount:
-						amazon_money((item.proceeds || {}).proceedsTotal) ||
-						amazon_money((product.price || {}).unitPrice),
-				};
-			}),
-			total: amazon_money((o.proceeds || {}).grandTotal),
-			facts: [
-				[__("Channel"), channel.marketplaceName || channel.channelName],
-				[__("Fulfilled by"), pretty(fulfillment.fulfilledBy)],
-				[__("Service level"), pretty(fulfillment.fulfillmentServiceLevel)],
-				[__("Ship by"), format_datetime((fulfillment.shipByWindow || {}).latestDateTime)],
-				[__("Deliver by"), format_datetime((fulfillment.deliverByWindow || {}).latestDateTime)],
-				[__("Ship to"), join([address.city, address.stateOrRegion, address.postalCode, address.countryCode])],
-				[__("Packages"), packages.join("\n")],
-				[__("Programs"), (o.programs || []).map(pretty).join(", ")],
-				[__("Last updated"), format_datetime(o.lastUpdatedTime)],
-			],
-		});
-	},
+function from_summary(o) {
+	const money = (amount) => to_money(amount, o.currency);
+	const money_text = (amount) => (money(amount) ? format_money(money(amount)) : "");
+	// Shopify IDs ("gid://shopify/...") mean nothing to a person: only the number.
+	const readable_id = (id) => (id ? String(id).replace(/^gid:\/\/shopify\/\w+\//, "") : "");
+	const a = o.address || {};
+	const address = join(
+		[
+			join([a.line1, a.line2, a.line3]),
+			a.landmark,
+			join([a.district, a.city]),
+			join([a.state, a.postal_code], " "),
+			a.country,
+		],
+		"\n"
+	);
 
-	// Flipkart Shipments API v3. A date-range fetch gives one shipment per
-	// row; a fetch by order ID gives { orderId, shipments: [...] }.
-	flipkart(o) {
-		const shipments = Array.isArray(o.shipments) ? o.shipments : [o];
-		const lines = shipments.flatMap((s) => s.orderItems || []);
-		const first = lines[0] || {};
-		const items = lines.map((line) => ({
-			title: line.title,
-			sku: line.sku,
-			qty: line.quantity,
-			amount: to_money((line.priceComponents || {}).totalPrice, "INR"),
-		}));
-		const priced = items.filter((item) => item.amount);
-		return finish({
-			id: o.orderId || first.orderId || (shipments[0] || {}).shipmentId,
-			date: first.orderDate,
-			status: first.status,
-			customer: "",
-			items,
-			total: priced.length
-				? to_money(priced.reduce((sum, item) => sum + item.amount.amount, 0), "INR")
-				: null,
-			facts: [
-				[__("Shipment ID"), shipments.map((s) => s.shipmentId).filter(Boolean).join("\n")],
-				[__("Payment"), pretty(first.paymentType)],
-				[__("Shipment type"), pretty((shipments[0] || {}).shipmentType)],
-				[__("Dispatch after"), format_datetime((shipments[0] || {}).dispatchAfterDate)],
-				[__("Dispatch by"), format_datetime((shipments[0] || {}).dispatchByDate)],
-				[__("Last updated"), format_datetime((shipments[0] || {}).updatedAt)],
-			],
-		});
-	},
-
-	// Shopify Admin GraphQL: the fields asked for in the middleware's query.
-	shopify(o) {
-		const shop_money = (o.totalPriceSet || {}).shopMoney || {};
-		return finish({
-			id: o.name,
-			date: o.createdAt,
-			status: o.cancelledAt ? "CANCELLED" : o.displayFulfillmentStatus,
-			customer: "",
-			items: ((o.lineItems || {}).nodes || []).map((line) => ({
-				title: line.name,
-				sku: line.sku,
-				qty: line.quantity,
-				amount: null,
-			})),
-			total: to_money(shop_money.amount, shop_money.currencyCode || o.currencyCode),
-			facts: [
-				[__("Payment"), pretty(o.displayFinancialStatus)],
-				[__("Fulfillment"), pretty(o.displayFulfillmentStatus)],
-				[__("Cancelled"), format_datetime(o.cancelledAt)],
-				[__("Last updated"), format_datetime(o.updatedAt)],
-			],
-		});
-	},
-};
+	return finish({
+		id: o.order_id,
+		date: o.ordered_at,
+		status: o.status,
+		customer: o.customer_name || "",
+		items: (o.items || []).map((item) => ({
+			serial: item.serial_no,
+			title: item.name,
+			sku: item.sku,
+			item_id: readable_id(item.item_id),
+			uom: item.uom,
+			qty: item.quantity,
+			price: money(item.unit_price),
+			tax: money(item.tax),
+			// Only web addresses; anything else is not shown.
+			image: /^https:\/\//.test(item.image_url || "") ? item.image_url : "",
+		})),
+		total: money(o.total_amount),
+		transactions: (o.transactions || []).map((t) => ({
+			type: pretty(t.type),
+			amount: money(t.amount),
+			method: t.method,
+			status: t.status,
+			date: t.date,
+			id: readable_id(t.transaction_id),
+		})),
+		facts: [
+			[__("Status"), pretty(o.status)],
+			[__("Customer"), o.customer_name],
+			[__("Phone"), o.phone],
+			[__("Address"), address],
+			[__("Total tax"), money_text(o.total_tax)],
+			[__("Total amount"), money_text(o.total_amount)],
+		],
+	});
+}

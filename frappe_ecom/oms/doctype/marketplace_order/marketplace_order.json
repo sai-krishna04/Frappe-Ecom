@@ -1,0 +1,482 @@
+{
+ "actions": [],
+ "creation": "2026-12-02 12:00:00.000000",
+ "description": "An order synced from a marketplace through the middleware. One record per order; the sync updates it when the marketplace changes it.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "marketplace",
+  "seller",
+  "seller_id",
+  "order_id",
+  "marketplace_order_id",
+  "test_order",
+  "column_break_status",
+  "status",
+  "marketplace_status",
+  "fulfillment_status",
+  "column_break_dates",
+  "ordered_at",
+  "marketplace_updated_at",
+  "cancelled_at",
+  "cancel_reason",
+  "section_customer",
+  "customer_name",
+  "phone",
+  "email",
+  "column_break_ship_to",
+  "ship_to_city",
+  "ship_to_state",
+  "ship_to_pincode",
+  "ship_to_country",
+  "column_break_address",
+  "shipping_address",
+  "section_payment",
+  "payment_method",
+  "payment_status",
+  "currency",
+  "column_break_amounts",
+  "subtotal",
+  "discount",
+  "shipping_amount",
+  "column_break_totals",
+  "tax",
+  "total",
+  "refunded",
+  "section_fulfillment",
+  "fulfillment_channel",
+  "fulfilled_by",
+  "ship_by",
+  "deliver_by",
+  "column_break_shipment",
+  "carrier",
+  "tracking_number",
+  "tracking_url",
+  "column_break_shipment_dates",
+  "shipment_status",
+  "shipped_at",
+  "delivered_at",
+  "section_items",
+  "items",
+  "section_sync",
+  "order_key",
+  "last_synced_at",
+  "column_break_sync",
+  "sync_hash",
+  "section_raw",
+  "raw_order"
+ ],
+ "fields": [
+  {
+   "fieldname": "marketplace",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Marketplace",
+   "options": "Amazon\nFlipkart\nShopify",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "seller",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Seller",
+   "options": "Marketplace Seller",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "description": "The seller account: Amazon or Flipkart seller ID, or the Shopify store name.",
+   "fieldname": "seller_id",
+   "fieldtype": "Data",
+   "in_standard_filter": 1,
+   "label": "Seller ID",
+   "read_only": 1
+  },
+  {
+   "description": "The order ID the seller sees on the marketplace.",
+   "fieldname": "order_id",
+   "fieldtype": "Data",
+   "in_standard_filter": 1,
+   "label": "Order ID",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "description": "The marketplace's own internal ID, when it differs (Shopify).",
+   "fieldname": "marketplace_order_id",
+   "fieldtype": "Data",
+   "label": "Marketplace Internal ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "test_order",
+   "fieldtype": "Check",
+   "label": "Test Order",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_status",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "options": "Pending\nOpen\nPartially Fulfilled\nFulfilled\nCancelled\nReturned",
+   "read_only": 1
+  },
+  {
+   "fieldname": "marketplace_status",
+   "fieldtype": "Data",
+   "label": "Marketplace Status",
+   "read_only": 1
+  },
+  {
+   "fieldname": "fulfillment_status",
+   "fieldtype": "Data",
+   "label": "Fulfillment Status",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_dates",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "ordered_at",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Ordered At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "marketplace_updated_at",
+   "fieldtype": "Datetime",
+   "label": "Updated On Marketplace",
+   "read_only": 1
+  },
+  {
+   "depends_on": "cancelled_at",
+   "fieldname": "cancelled_at",
+   "fieldtype": "Datetime",
+   "label": "Cancelled At",
+   "read_only": 1
+  },
+  {
+   "depends_on": "cancel_reason",
+   "fieldname": "cancel_reason",
+   "fieldtype": "Data",
+   "label": "Cancel Reason",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_customer",
+   "fieldtype": "Section Break",
+   "label": "Customer"
+  },
+  {
+   "fieldname": "customer_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Customer",
+   "read_only": 1
+  },
+  {
+   "fieldname": "phone",
+   "fieldtype": "Data",
+   "label": "Phone",
+   "options": "Phone",
+   "read_only": 1
+  },
+  {
+   "fieldname": "email",
+   "fieldtype": "Data",
+   "label": "Email",
+   "options": "Email",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_ship_to",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "ship_to_city",
+   "fieldtype": "Data",
+   "in_standard_filter": 1,
+   "label": "Ship To City",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ship_to_state",
+   "fieldtype": "Data",
+   "label": "Ship To State",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ship_to_pincode",
+   "fieldtype": "Data",
+   "label": "Ship To PIN Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ship_to_country",
+   "fieldtype": "Data",
+   "label": "Ship To Country",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_address",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "shipping_address",
+   "fieldtype": "Small Text",
+   "label": "Shipping Address",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_payment",
+   "fieldtype": "Section Break",
+   "label": "Payment"
+  },
+  {
+   "fieldname": "payment_method",
+   "fieldtype": "Data",
+   "in_standard_filter": 1,
+   "label": "Payment Method",
+   "read_only": 1
+  },
+  {
+   "fieldname": "payment_status",
+   "fieldtype": "Data",
+   "label": "Payment Status",
+   "read_only": 1
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Data",
+   "label": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_amounts",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "subtotal",
+   "fieldtype": "Currency",
+   "label": "Subtotal",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "discount",
+   "fieldtype": "Currency",
+   "label": "Discount",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "shipping_amount",
+   "fieldtype": "Currency",
+   "label": "Shipping",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_totals",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "tax",
+   "fieldtype": "Currency",
+   "label": "Tax",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "bold": 1,
+   "fieldname": "total",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Total",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "refunded",
+   "fieldtype": "Currency",
+   "label": "Refunded",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_fulfillment",
+   "fieldtype": "Section Break",
+   "label": "Fulfillment"
+  },
+  {
+   "fieldname": "fulfillment_channel",
+   "fieldtype": "Data",
+   "label": "Sales Channel",
+   "read_only": 1
+  },
+  {
+   "fieldname": "fulfilled_by",
+   "fieldtype": "Data",
+   "label": "Fulfilled By",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ship_by",
+   "fieldtype": "Datetime",
+   "label": "Ship By",
+   "read_only": 1
+  },
+  {
+   "fieldname": "deliver_by",
+   "fieldtype": "Datetime",
+   "label": "Deliver By",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_shipment",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "carrier",
+   "fieldtype": "Data",
+   "label": "Carrier",
+   "read_only": 1
+  },
+  {
+   "fieldname": "tracking_number",
+   "fieldtype": "Data",
+   "label": "Tracking Number",
+   "read_only": 1
+  },
+  {
+   "fieldname": "tracking_url",
+   "fieldtype": "Data",
+   "label": "Tracking URL",
+   "options": "URL",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_shipment_dates",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "shipment_status",
+   "fieldtype": "Data",
+   "label": "Shipment Status",
+   "read_only": 1
+  },
+  {
+   "fieldname": "shipped_at",
+   "fieldtype": "Datetime",
+   "label": "Shipped At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "delivered_at",
+   "fieldtype": "Datetime",
+   "label": "Delivered At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_items",
+   "fieldtype": "Section Break",
+   "label": "Items"
+  },
+  {
+   "fieldname": "items",
+   "fieldtype": "Table",
+   "label": "Items",
+   "options": "Marketplace Order Item",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "section_sync",
+   "fieldtype": "Section Break",
+   "label": "Sync"
+  },
+  {
+   "description": "marketplace:internal ID; keeps each order stored once.",
+   "fieldname": "order_key",
+   "fieldtype": "Data",
+   "label": "Order Key",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "last_synced_at",
+   "fieldtype": "Datetime",
+   "label": "Last Changed By Sync",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_sync",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sync_hash",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Sync Hash",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "section_raw",
+   "fieldtype": "Section Break",
+   "label": "Raw Order (common format)"
+  },
+  {
+   "fieldname": "raw_order",
+   "fieldtype": "JSON",
+   "label": "Raw Order",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-03 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Oms",
+ "name": "Marketplace Order",
+ "naming_rule": "By script",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Marketplace Seller User"
+  }
+ ],
+ "row_format": "Dynamic",
+ "search_fields": "order_id,customer_name,tracking_number",
+ "sort_field": "ordered_at",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}
