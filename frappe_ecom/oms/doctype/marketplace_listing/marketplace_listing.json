@@ -1,0 +1,216 @@
+{
+ "actions": [],
+ "autoname": "",
+ "creation": "2026-12-10 10:00:00.000000",
+ "description": "One listing on one seller account, and the Stock Item it is.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "seller",
+  "marketplace",
+  "listing_key",
+  "sku",
+  "title",
+  "column_break_ids",
+  "product_id",
+  "listing_id",
+  "inventory_item_id",
+  "listing_status",
+  "marketplace_qty",
+  "active",
+  "ignored",
+  "last_loaded_at",
+  "section_match",
+  "style_code",
+  "colour",
+  "size",
+  "column_break_match",
+  "stock_item",
+  "match_status",
+  "match_method",
+  "match_note"
+ ],
+ "fields": [
+  {
+   "fieldname": "seller",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Seller",
+   "options": "Marketplace Seller",
+   "reqd": 1,
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "marketplace",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Marketplace",
+   "options": "Amazon\nFlipkart\nShopify",
+   "read_only": 1
+  },
+  {
+   "description": "The SKU (Amazon, Flipkart) or the variant ID (Shopify).",
+   "fieldname": "listing_key",
+   "fieldtype": "Data",
+   "label": "Listing Key",
+   "reqd": 1,
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "sku",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Marketplace SKU",
+   "search_index": 1
+  },
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "length": 500
+  },
+  {
+   "fieldname": "column_break_ids",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "ASIN, FSN or Shopify product ID.",
+   "fieldname": "product_id",
+   "fieldtype": "Data",
+   "label": "Product ID"
+  },
+  {
+   "description": "Flipkart listing ID, Shopify variant ID.",
+   "fieldname": "listing_id",
+   "fieldtype": "Data",
+   "label": "Listing ID"
+  },
+  {
+   "description": "Shopify.",
+   "fieldname": "inventory_item_id",
+   "fieldtype": "Data",
+   "label": "Inventory Item ID"
+  },
+  {
+   "fieldname": "listing_status",
+   "fieldtype": "Data",
+   "label": "Listing Status"
+  },
+  {
+   "description": "As last loaded.",
+   "fieldname": "marketplace_qty",
+   "fieldtype": "Int",
+   "label": "Quantity On Marketplace"
+  },
+  {
+   "default": "1",
+   "description": "Off when the marketplace no longer has this listing.",
+   "fieldname": "active",
+   "fieldtype": "Check",
+   "in_standard_filter": 1,
+   "label": "Active"
+  },
+  {
+   "default": "0",
+   "description": "Tick for a listing that is not a product to stock (a membership, a gift card). It is then never linked.",
+   "fieldname": "ignored",
+   "fieldtype": "Check",
+   "label": "Not Stock"
+  },
+  {
+   "fieldname": "last_loaded_at",
+   "fieldtype": "Datetime",
+   "label": "Last Loaded At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_match",
+   "fieldtype": "Section Break",
+   "label": "Matching"
+  },
+  {
+   "fieldname": "style_code",
+   "fieldtype": "Data",
+   "in_standard_filter": 1,
+   "label": "Style Code",
+   "read_only": 1
+  },
+  {
+   "description": "Colour code (Amazon, Flipkart) or Shopify colour name.",
+   "fieldname": "colour",
+   "fieldtype": "Data",
+   "label": "Colour",
+   "read_only": 1
+  },
+  {
+   "fieldname": "size",
+   "fieldtype": "Data",
+   "label": "Size",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_match",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "stock_item",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Stock Item",
+   "options": "Stock Item",
+   "search_index": 1
+  },
+  {
+   "fieldname": "match_status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Match Status",
+   "options": "Linked\nNeeds Colour Mapping\nNo Matching Item\nUnknown Style\nNot Recognised\nConflict\nIgnored",
+   "read_only": 1
+  },
+  {
+   "fieldname": "match_method",
+   "fieldtype": "Select",
+   "label": "Matched By",
+   "options": "\nSKU\nStyle, Colour and Size\nManual",
+   "read_only": 1
+  },
+  {
+   "fieldname": "match_note",
+   "fieldtype": "Small Text",
+   "label": "Note",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-10 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Oms",
+ "name": "Marketplace Listing",
+ "naming_rule": "By script",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "search_fields": "sku,title,stock_item",
+ "show_title_field_in_link": 0,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "sku"
+}

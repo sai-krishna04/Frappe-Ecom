@@ -1,0 +1,59 @@
+{
+ "actions": [],
+ "creation": "2026-12-10 10:00:00.000000",
+ "description": "Which Shopify colour is which colour code, for one style.",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "colour_code",
+  "shopify_colour",
+  "word_colour",
+  "items"
+ ],
+ "fields": [
+  {
+   "description": "The colour as Amazon and Flipkart SKUs write it, e.g. GN1.",
+   "fieldname": "colour_code",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Colour Code",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "description": "The same colour as Shopify names it in this style, e.g. COOL MATCHA.",
+   "fieldname": "shopify_colour",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Shopify Colour"
+  },
+  {
+   "description": "How SKUs like T3M08_Green_M write this colour (GREEN).",
+   "fieldname": "word_colour",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "SKU Colour Word"
+  },
+  {
+   "fieldname": "items",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Items",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-10 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Oms",
+ "name": "Stock Item Group Colour",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

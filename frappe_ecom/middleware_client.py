@@ -81,6 +81,23 @@ def fetch_order(marketplace: str, order_id: str, view: str | None = None, seller
 	)
 
 
+def fetch_stock(
+	marketplace: str, seller_id: str | None = None, skus: list[str] | None = None, page: str | None = None
+) -> dict:
+	"""The stock each listing shows on the marketplace (read only).
+
+	Without `skus`, every listing, a page at a time: while the answer's
+	`complete` is false, ask again with `page` = its `next_page`. Flipkart can
+	only be asked by SKU, at most 100 at a time."""
+	marketplace = _clean_marketplace(marketplace)
+	params = {"marketplace": marketplace, **_seller(seller_id)}
+	if skus:
+		params["skus"] = ",".join(skus)
+	if page:
+		params["page"] = page
+	return _get("/api/stock", params, "Stock")["response"]
+
+
 def list_sellers() -> list[dict]:
 	"""Every seller account this site's organization has connected in the
 	middleware: [{"marketplace": "amazon", "seller_id": "A20Z...", ...}, ...]."""

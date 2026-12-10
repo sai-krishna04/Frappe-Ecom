@@ -1,0 +1,145 @@
+{
+ "actions": [],
+ "autoname": "field:style_code",
+ "creation": "2026-12-10 10:00:00.000000",
+ "description": "One style (e.g. T3M02): its items in every colour and size, and which Shopify colour is which colour code.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "style_code",
+  "group_name",
+  "matching_status",
+  "column_break_counts",
+  "items_count",
+  "listings_linked",
+  "listings_unlinked",
+  "section_colours",
+  "colours",
+  "shopify_colours",
+  "unmapped_shopify_colours",
+  "word_colours",
+  "unmapped_word_colours"
+ ],
+ "fields": [
+  {
+   "description": "As it appears in the SKUs and names, e.g. T3M02.",
+   "fieldname": "style_code",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Style Code",
+   "reqd": 1,
+   "set_only_once": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "group_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Name"
+  },
+  {
+   "fieldname": "matching_status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Matching Status",
+   "options": "\nComplete\nIncomplete",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_counts",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "items_count",
+   "fieldtype": "Int",
+   "label": "Items",
+   "read_only": 1
+  },
+  {
+   "fieldname": "listings_linked",
+   "fieldtype": "Int",
+   "label": "Listings Linked",
+   "read_only": 1
+  },
+  {
+   "fieldname": "listings_unlinked",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Listings Not Linked",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_colours",
+   "fieldtype": "Section Break",
+   "label": "Colours"
+  },
+  {
+   "description": "Fill in the Shopify colour for each colour code, then save: its Shopify listings link to the items of that colour, every size at once.",
+   "fieldname": "colours",
+   "fieldtype": "Table",
+   "label": "Colour Map",
+   "options": "Stock Item Group Colour"
+  },
+  {
+   "fieldname": "shopify_colours",
+   "fieldtype": "Small Text",
+   "label": "Shopify Colours In This Style",
+   "read_only": 1
+  },
+  {
+   "description": "Each must be given to a colour code above; until then its Shopify listings are not linked.",
+   "fieldname": "unmapped_shopify_colours",
+   "fieldtype": "Small Text",
+   "label": "Shopify Colours Not Mapped Yet",
+   "read_only": 1
+  },
+  {
+   "fieldname": "word_colours",
+   "fieldtype": "Small Text",
+   "label": "SKU Colour Words",
+   "read_only": 1
+  },
+  {
+   "fieldname": "unmapped_word_colours",
+   "fieldtype": "Small Text",
+   "label": "Unmapped SKU Colour Words",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [
+  {
+   "group": "Items",
+   "link_doctype": "Stock Item",
+   "link_fieldname": "item_group"
+  }
+ ],
+ "modified": "2026-12-10 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Oms",
+ "name": "Stock Item Group",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "search_fields": "group_name",
+ "show_title_field_in_link": 0,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "group_name"
+}
