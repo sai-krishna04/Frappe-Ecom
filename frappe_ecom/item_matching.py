@@ -536,6 +536,8 @@ def load_listings(user: str | None = None):
 			frappe.log_error(title=f"Load listings failed: {seller.name}")
 			summary.append(_("{0}: failed, see the Error Log").format(seller.name))
 		frappe.db.commit()
+	match_all()
+	auto_map_colours()
 	counts = match_all()
 	frappe.db.commit()
 	summary.append(_("Matching: {0}").format(", ".join(f"{v} {k}" for k, v in sorted(counts.items()))))
@@ -614,14 +616,17 @@ def _store(seller, item: dict) -> str:
 	values = {
 		"sku": item.get("sku"),
 		"title": (item.get("title") or "")[:500],
+		"marketplace_colour": (item.get("colour") or "").strip()[:140] or None,
+		"image_url": (item.get("image") or "")[:1000] or None,
 		"product_id": item.get("product_id"),
 		"listing_id": item.get("listing_id"),
 		"inventory_item_id": item.get("inventory_item_id"),
 		"listing_status": (item.get("status") or "")[:140],
-		"marketplace_qty": cint(item.get("quantity")) if item.get("quantity") is not None else None,
 		"active": 1,
 		"last_loaded_at": now_datetime(),
 	}
+	# Not counted by the marketplace (an untracked Shopify variant): 0.
+	values["marketplace_qty"] = cint(item.get("quantity"))
 	if frappe.db.exists(LISTING, name):
 		frappe.db.set_value(LISTING, name, values, update_modified=False)
 	else:
@@ -688,6 +693,93 @@ def create_item_from_listing(listing: str) -> str:
 		refresh_group(parsed["style"])
 	refresh_item_flags()
 	return item
+
+
+# ---------------------------------------------------------------------------
+# Filling in the colour maps where the data leaves no doubt
+# ---------------------------------------------------------------------------
+
+
+def _words(text: str) -> set[str]:
+	return set(re.split(r"[^A-Z]+", (text or "").upper())) - {""}
+
+
+def auto_map_colours(styles: set[str] | None = None) -> dict:
+	"""Fill empty colour map cells only where the data leaves no doubt;
+	never change a cell that is filled. In each style, with Amazon's own
+	colour for each code (its `color`, e.g. NMTS-T3M08-GN1-M is "Green"):
+
+	- a SKU colour word that is that colour (GREEN -> GN1);
+	- a Shopify colour whose name contains it, for exactly one code
+	  ("DUSK ORANGE" -> OR1, "DARK BLUE" is not "BLUE");
+	- then, if exactly one Shopify colour and one code are left and the
+	  style has as many Shopify colours as codes, those two.
+
+	Returns {style: {"shopify": n, "word": n}} for what was filled."""
+	rows = frappe.get_all(
+		LISTING,
+		filters={"active": 1, "style_code": ("is", "set")},
+		fields=["marketplace", "style_code", "sku", "title", "colour", "marketplace_colour", "match_status"],
+	)
+	amazon_colour: dict = {}
+	names: dict = {}
+	for row in rows:
+		if styles is not None and row.style_code not in styles:
+			continue
+		parsed = parse(row)
+		if not parsed:
+			continue
+		if row.marketplace == "Amazon" and parsed["kind"] == "master" and row.marketplace_colour:
+			amazon_colour.setdefault(row.style_code, {}).setdefault(parsed["colour"], set()).add(
+				row.marketplace_colour.strip().upper()
+			)
+		elif parsed["kind"] in ("shopify", "word"):
+			names.setdefault(row.style_code, {}).setdefault(parsed["kind"], set()).add(parsed["colour"])
+
+	done = {}
+	for style, kinds in names.items():
+		if not frappe.db.exists(GROUP, style):
+			continue
+		# A code Amazon calls by two colours is left alone.
+		colours = {code: next(iter(v)) for code, v in amazon_colour.get(style, {}).items() if len(v) == 1}
+		group = frappe.get_doc(GROUP, style)
+		rows_by_code = {row.colour_code: row for row in group.colours}
+		filled = {"shopify": 0, "word": 0}
+		for kind, field in (("word", "word_colour"), ("shopify", "shopify_colour")):
+			taken = {(row.get(field) or "").upper() for row in group.colours}
+			for name in sorted(kinds.get(kind, ())):
+				if name in taken:
+					continue
+				if kind == "word":
+					hits = [code for code, colour in colours.items() if colour == name]
+				else:
+					hits = [code for code, colour in colours.items() if _words(colour) <= _words(name)]
+				row = rows_by_code.get(hits[0]) if len(hits) == 1 else None
+				if row and not row.get(field):
+					row.set(field, name)
+					taken.add(name)
+					filled[kind] += 1
+			if kind == "shopify":
+				left_names = sorted(n for n in kinds.get(kind, ()) if n not in taken)
+				left_rows = [row for row in group.colours if not row.get(field)]
+				if (
+					len(left_names) == 1
+					and len(left_rows) == 1
+					and len(kinds.get(kind, ())) == len(group.colours)
+				):
+					left_rows[0].set(field, left_names[0])
+					filled[kind] += 1
+		if filled["shopify"] or filled["word"]:
+			group.save(ignore_permissions=True)
+			done[style] = filled
+	return done
+
+
+@frappe.whitelist()
+def auto_map_now() -> dict:
+	"""The "Map Colours Automatically" button."""
+	frappe.only_for("System Manager")
+	return auto_map_colours()
 
 
 @frappe.whitelist()

@@ -191,3 +191,20 @@ class TestItemMatching(IntegrationTestCase):
 		self.assertIsNone(self.get(n["a_bk_m"]).stock_item)
 		m.match_all({STYLE})
 		self.assertEqual(self.get(n["a_bk_m"]).match_status, "Ignored")
+
+	def test_colours_are_mapped_automatically_only_without_doubt(self):
+		n = self.build()
+		frappe.db.set_value("Marketplace Listing", n["a_gn_m"], "marketplace_colour", "Green")
+		frappe.db.set_value("Marketplace Listing", n["a_bk_m"], "marketplace_colour", "Black")
+		word = self.listing("Flipkart", f"{STYLE}_Green_M")
+		self.listing("Shopify", "SKU-X-9-M", f"{STYLE} - Test Tee - JET BLACK / M", "9")
+		m.match_all({STYLE})
+		done = m.auto_map_colours({STYLE})
+		self.assertEqual(done[STYLE], {"shopify": 1, "word": 1})
+		maps = m._colour_maps()[STYLE]
+		self.assertEqual(maps[("word", "GREEN")], "GN1")
+		self.assertEqual(maps[("shopify", "JET BLACK")], "BK1")
+		# COOL MATCHA and MOONLESS NIGHT name no Amazon colour, and three
+		# names for two codes rule out elimination: nothing by guess.
+		self.assertNotIn(("shopify", "COOL MATCHA"), maps)
+		self.assertEqual(self.get(word).stock_item, f"NMTS-{STYLE}-GN1-M")

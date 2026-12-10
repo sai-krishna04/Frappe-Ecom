@@ -11,6 +11,8 @@
   "listing_key",
   "sku",
   "title",
+  "marketplace_colour",
+  "image_url",
   "column_break_ids",
   "product_id",
   "listing_id",
@@ -69,6 +71,21 @@
    "fieldtype": "Data",
    "label": "Title",
    "length": 500
+  },
+  {
+   "description": "The colour the marketplace itself gives the listing (Amazon's colour, Shopify's Color option).",
+   "fieldname": "marketplace_colour",
+   "fieldtype": "Data",
+   "label": "Colour On Marketplace",
+   "read_only": 1
+  },
+  {
+   "fieldname": "image_url",
+   "fieldtype": "Data",
+   "label": "Picture",
+   "length": 1000,
+   "options": "URL",
+   "read_only": 1
   },
   {
    "fieldname": "column_break_ids",
@@ -186,7 +203,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-10 12:00:00.000000",
+ "modified": "2026-12-10 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Oms",
  "name": "Marketplace Listing",
