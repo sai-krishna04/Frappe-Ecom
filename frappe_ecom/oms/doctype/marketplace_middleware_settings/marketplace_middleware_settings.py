@@ -17,7 +17,7 @@ class MarketplaceMiddlewareSettings(Document):
 		self.validate_base_url()
 		self.validate_user_id()
 		if (self.timeout_seconds or 0) <= 0:
-			self.timeout_seconds = 30
+			self.timeout_seconds = 100
 
 	def validate_base_url(self):
 		self.base_url = (self.base_url or "").strip().rstrip("/")

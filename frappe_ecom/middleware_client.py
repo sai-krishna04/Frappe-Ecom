@@ -177,7 +177,7 @@ def _request(
 			params=params,
 			json=body,
 			headers=headers,
-			timeout=settings.timeout_seconds or 30,
+			timeout=settings.timeout_seconds or 100,
 			# Never follow a redirect: it could carry the secret to another host.
 			allow_redirects=False,
 		)
