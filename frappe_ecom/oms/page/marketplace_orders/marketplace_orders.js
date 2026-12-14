@@ -597,7 +597,7 @@ function row_html(order, multi) {
 			${sub ? `<div class="mo-sub mo-clip">${esc(sub)}</div>` : ""}
 		</td>
 		<td>${status_pill(order.status)}</td>
-		<td>${order.shipment ? status_pill(shipment_label(order.shipment)) : '<span class="mo-sub">—</span>'}</td>
+		<td>${shipment_cell(order)}</td>
 		<td class="mo-num">${order.units}</td>
 		<td class="mo-num mo-strong mo-nowrap">${esc(format_money(order.total))}</td>
 		<td class="mo-chevron"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg></td>
@@ -623,6 +623,7 @@ function detail_html(order) {
 				</td>
 				<td>${cell(item.uom)}</td>
 				<td class="mo-num">${cell(item.qty)}</td>
+				<td>${item_shipment_html(item) || dash}</td>
 				<td class="mo-num mo-nowrap">${money_cell(item.price)}</td>
 				<td class="mo-num mo-nowrap">${money_cell(item.tax)}</td>
 			</tr>`
@@ -651,9 +652,9 @@ function detail_html(order) {
 				<table class="mo-items">
 					<thead><tr>
 						<th class="mo-num">#</th><th>${__("Item")}</th><th>${__("UOM")}</th>
-						<th class="mo-num">${__("Qty")}</th><th class="mo-num">${__("Price")}</th><th class="mo-num">${__("Tax")}</th>
+						<th class="mo-num">${__("Qty")}</th><th>${__("Shipment")}</th><th class="mo-num">${__("Price")}</th><th class="mo-num">${__("Tax")}</th>
 					</tr></thead>
-					<tbody>${items || `<tr><td colspan="6" class="mo-sub">${__("No items in this order.")}</td></tr>`}</tbody>
+					<tbody>${items || `<tr><td colspan="7" class="mo-sub">${__("No items in this order.")}</td></tr>`}</tbody>
 				</table>
 				<h6>${__("Transactions")}</h6>
 				<table class="mo-items">
@@ -675,6 +676,45 @@ function detail_html(order) {
 		</div>
 		<pre class="mo-raw" style="display: none"></pre>
 	</div>`;
+}
+
+// States that are shown for the whole order when any shipment is in them
+// (see the middleware's ShipmentState::overall): "Partly ..." when only some
+// of the order is.
+const URGENT_STATES = ["lost", "delivery_failed", "returning", "return_requested", "returned"];
+
+// Units of the order in `state`, and units in all (from the items' shipments).
+function units_in(order, state) {
+	let in_state = 0;
+	let all = 0;
+	for (const item of order.items) {
+		for (const sh of item.shipments) {
+			const qty = Number(sh.qty) || 0;
+			all += qty;
+			if (sh.state === state) in_state += qty;
+		}
+	}
+	return { in_state, all };
+}
+
+function shipment_cell(order) {
+	if (!order.shipment) return '<span class="mo-sub">—</span>';
+	const label = shipment_label(order.shipment);
+	if (!URGENT_STATES.includes(order.shipment)) return status_pill(label);
+	const { in_state, all } = units_in(order, order.shipment);
+	if (!in_state || in_state >= all) return status_pill(label);
+	return `${status_pill(__("Partly {0}", [label.toLowerCase()]))}
+		<div class="mo-sub mo-nowrap">${esc(__("{0} of {1} units {2}", [in_state, all, label.toLowerCase()]))}</div>`;
+}
+
+// "Returned", or "1 Delivered · 1 Returned" when its units went separately.
+function item_shipment_html(item) {
+	if (!item.shipments.length) return "";
+	const by_state = {};
+	for (const sh of item.shipments) by_state[sh.state] = (by_state[sh.state] || 0) + (Number(sh.qty) || 0);
+	const states = Object.keys(by_state);
+	if (states.length === 1) return status_pill(shipment_label(states[0]));
+	return states.map((state) => status_pill(`${by_state[state]} ${shipment_label(state)}`)).join(" ");
 }
 
 // "READY_TO_DISPATCH" -> "Ready to dispatch"
@@ -831,6 +871,8 @@ function from_summary(o) {
 			tax: money(item.tax),
 			// Only web addresses; anything else is not shown.
 			image: /^https:\/\//.test(item.image_url || "") ? item.image_url : "",
+			// Where its units are: [{ state, qty }], one per shipment it is in.
+			shipments: (item.shipments || []).map((sh) => ({ state: sh.state, qty: sh.quantity })),
 		})),
 		total: money(o.total_amount),
 		transactions: (o.transactions || []).map((t) => ({
