@@ -73,6 +73,16 @@ class MarketplaceOrders {
 
 		this.$root = $('<div class="mo"></div>').appendTo(page.main);
 		this.make_filters();
+		// Shown over results fetched with other filters than those now set.
+		this.$stale = $(`
+			<div class="mo-notice mo-notice-orange mo-stale-note">
+				<span><strong>${__("Filters changed.")}</strong> ${__("These results are for the earlier filters.")}</span>
+				<button type="button" class="btn btn-xs btn-primary">${__("Fetch orders")}</button>
+			</div>
+		`)
+			.hide()
+			.appendTo(this.$root);
+		this.$stale.on("click", "button", () => this.fetch());
 		this.$result = $('<div class="mo-result"></div>').appendTo(this.$root);
 		this.show_state(
 			"start",
@@ -130,7 +140,7 @@ class MarketplaceOrders {
 		const control = (fieldname, df) =>
 			frappe.ui.form.make_control({
 				parent: $card.find(`[data-control="${fieldname}"]`),
-				df: { fieldname, ...df },
+				df: { fieldname, change: () => this.check_stale(), ...df },
 				render_input: true,
 			});
 		this.from_date = control("from_date", { fieldtype: "Date", label: __("From") });
@@ -166,6 +176,8 @@ class MarketplaceOrders {
 		});
 		$card.on("click", ".mo-presets button", (e) => this.set_range($(e.currentTarget).data("days")));
 		$card.on("click", ".mo-fetch", () => this.fetch());
+		// Typing counts at once, not only when the field is left.
+		$card.on("input change", "input, select", () => this.check_stale());
 		$card.on("keydown", "input", (e) => {
 			if (e.key === "Enter") this.fetch();
 		});
@@ -201,6 +213,31 @@ class MarketplaceOrders {
 		this.$filters.find(".mo-seller").toggle(!all);
 		this.$filters.find(".mo-by-range").toggle(this.fetch_by === "range");
 		this.$filters.find(".mo-by-order").toggle(this.fetch_by === "order");
+		this.check_stale();
+	}
+
+	// The filters that decide what a fetch returns, as one comparable value.
+	filter_key() {
+		if (this.fetch_by === "order") {
+			return JSON.stringify([this.marketplace, "order", this.seller.get_value() || "", (this.order_id.get_value() || "").trim()]);
+		}
+		return JSON.stringify([
+			this.marketplace,
+			"range",
+			this.from_date.get_value() || "",
+			this.to_date.get_value() || "",
+			this.shipment_status.get_value() || "",
+			this.marketplace === "all" ? "" : this.seller.get_value() || "",
+		]);
+	}
+
+	// Grey out the results while the filters differ from those they were
+	// fetched with (changing them back undoes it).
+	check_stale() {
+		if (!this.$result || !this.fetched_key || this.loading) return;
+		const stale = this.filter_key() !== this.fetched_key;
+		this.$result.toggleClass("mo-stale", stale);
+		this.$stale.toggle(stale);
 	}
 
 	// ------------------------------------------------------------------- fetch
@@ -242,6 +279,7 @@ class MarketplaceOrders {
 			};
 		}
 
+		this.fetched_key = this.filter_key();
 		this.set_loading(true);
 		const started = Date.now();
 		const done = (results) => {
@@ -279,6 +317,10 @@ class MarketplaceOrders {
 
 	set_loading(loading) {
 		this.loading = loading;
+		if (loading) {
+			this.$result.removeClass("mo-stale");
+			this.$stale.hide();
+		}
 		this.$filters
 			.find(".mo-fetch")
 			.prop("disabled", loading)

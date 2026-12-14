@@ -515,3 +515,16 @@
 		width: 100%;
 	}
 }
+
+/* Results fetched with other filters than those now set. */
+.mo-stale-note {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+.mo-result.mo-stale {
+	opacity: 0.45;
+	filter: grayscale(1);
+	transition: opacity 0.15s, filter 0.15s;
+}
