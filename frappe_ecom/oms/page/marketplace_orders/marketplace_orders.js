@@ -20,6 +20,7 @@ const ALL = { value: "all", label: __("All") };
 const PRESETS = [
 	{ label: __("Today"), days: 0 },
 	{ label: __("Last 7 days"), days: 6 },
+	{ label: __("Last 15 days"), days: 14 },
 	{ label: __("Last 30 days"), days: 29 },
 ];
 // The longest date range fetched at once, both days counted (the server
