@@ -1,6 +1,7 @@
-// Marketplace Orders: fetch orders from a marketplace through the Rust
-// middleware, either for a date range or by a single order ID, and show them
-// as a searchable table.
+// Marketplace Orders: fetch orders from a marketplace (or from every seller on
+// all of them at once) through the Rust middleware, either for a date range of
+// at most 30 days, optionally only those in one shipment status, or by a
+// single order ID, and show them as a searchable table.
 //
 // The browser only talks to this site (frappe_ecom.api.*). The middleware URL and API
 // secret stay on the server, in Marketplace Middleware Settings.
@@ -14,12 +15,32 @@ const MARKETPLACES = [
 	{ value: "flipkart", label: "Flipkart" },
 	{ value: "shopify", label: "Shopify" },
 ];
+// "All": every seller on every marketplace, fetched at the same time.
+const ALL = { value: "all", label: __("All") };
 const PRESETS = [
 	{ label: __("Today"), days: 0 },
 	{ label: __("Last 7 days"), days: 6 },
 	{ label: __("Last 30 days"), days: 29 },
-	{ label: __("Last 60 days"), days: 59 },
 ];
+// The longest date range fetched at once, both days counted (the server
+// refuses longer ones too).
+const MAX_DAYS = 30;
+// The shipment status every marketplace's orders are given in common.
+const SHIPMENT_STATES = [
+	["not_shipped", __("Not shipped")],
+	["ready_to_ship", __("Ready to ship")],
+	["in_transit", __("In transit")],
+	["out_for_delivery", __("Out for delivery")],
+	["delivered", __("Delivered")],
+	["delivery_failed", __("Delivery failed")],
+	["return_requested", __("Return requested")],
+	["returning", __("Returning")],
+	["returned", __("Returned")],
+	["cancelled", __("Cancelled")],
+	["lost", __("Lost")],
+	["unknown", __("Unknown")],
+];
+const shipment_label = (state) => (SHIPMENT_STATES.find(([v]) => v === state) || [state, pretty(state)])[1];
 // Rows drawn at once; "Show more" adds another batch.
 const PAGE_SIZE = 100;
 
@@ -67,10 +88,10 @@ class MarketplaceOrders {
 				<div class="mo-field">
 					<label>${__("Marketplace")}</label>
 					<div class="mo-seg" data-name="marketplace">
-						${MARKETPLACES.map(
+						${[...MARKETPLACES, ALL].map(
 							(m) =>
 								`<button type="button" data-value="${m.value}">
-									<span class="mo-dot mo-dot-${m.value}"></span>${m.label}
+									${m.value === "all" ? "" : `<span class="mo-dot mo-dot-${m.value}"></span>`}${m.label}
 								</button>`
 						).join("")}
 					</div>
@@ -87,7 +108,8 @@ class MarketplaceOrders {
 				</div>
 				<div class="mo-inputs mo-by-range">
 					<div class="mo-control" data-control="from_date"></div>
-					<div class="mo-control" data-control="to_date"></div>
+						<div class="mo-control" data-control="to_date"></div>
+						<div class="mo-control" data-control="shipment_status"></div>
 					<div class="mo-presets">
 						${PRESETS.map(
 							(p) =>
@@ -112,6 +134,11 @@ class MarketplaceOrders {
 			});
 		this.from_date = control("from_date", { fieldtype: "Date", label: __("From") });
 		this.to_date = control("to_date", { fieldtype: "Date", label: __("To") });
+		this.shipment_status = control("shipment_status", {
+			fieldtype: "Select",
+			label: __("Shipment status"),
+			options: [{ value: "", label: __("Any status") }, ...SHIPMENT_STATES.map(([value, label]) => ({ value, label }))],
+		});
 		this.order_id = control("order_id", {
 			fieldtype: "Data",
 			label: __("Order ID"),
@@ -163,6 +190,14 @@ class MarketplaceOrders {
 				.find("button")
 				.each((_, b) => $(b).toggleClass("active", $(b).data("value") === current));
 		});
+		// One order ID belongs to one marketplace: "All" fetches by date only.
+		const all = this.marketplace === "all";
+		if (all && this.fetch_by === "order") {
+			this.fetch_by = "range";
+			return this.refresh_filters();
+		}
+		this.$filters.find('.mo-seg[data-name="fetch_by"] button[data-value="order"]').prop("disabled", all);
+		this.$filters.find(".mo-seller").toggle(!all);
 		this.$filters.find(".mo-by-range").toggle(this.fetch_by === "range");
 		this.$filters.find(".mo-by-order").toggle(this.fetch_by === "order");
 	}
@@ -188,28 +223,57 @@ class MarketplaceOrders {
 				frappe.show_alert({ message: __("Enter both From and To dates."), indicator: "orange" });
 				return;
 			}
+			if (frappe.datetime.get_day_diff(to_date, from_date) < 0) {
+				frappe.show_alert({ message: __("From cannot be after To."), indicator: "orange" });
+				return;
+			}
+			if (frappe.datetime.get_day_diff(to_date, from_date) + 1 > MAX_DAYS) {
+				frappe.show_alert({ message: __("Pick at most {0} days.", [MAX_DAYS]), indicator: "orange" });
+				return;
+			}
 			method = "frappe_ecom.api.get_orders";
-			args = { marketplace: this.marketplace, from_date, to_date, seller: this.seller.get_value() || null };
+			args = {
+				marketplace: this.marketplace,
+				from_date,
+				to_date,
+				status: this.shipment_status.get_value() || null,
+				seller: this.marketplace === "all" ? null : this.seller.get_value() || null,
+			};
 		}
 
 		this.set_loading(true);
 		const started = Date.now();
-		frappe.call({
-			method,
-			type: "GET",
-			args,
-			// Errors are shown in the page, not in a popup.
-			silent: true,
-			callback: (r) => {
+		const done = (results) => {
+			this.set_loading(false);
+			this.show_orders(results, args, Date.now() - started);
+		};
+		if (this.marketplace !== "all") {
+			call_one(method, args, { marketplace: this.marketplace }).then((result) => {
+				if (result.data) return done([result]);
 				this.set_loading(false);
-				if (r.message) this.show_orders(r.message, args, Date.now() - started);
-				else this.show_state("error", __("Could not fetch orders"), __("The server sent an empty answer."), true);
-			},
-			error: (r) => {
+				this.show_state("error", __("Could not fetch orders"), result.error, true);
+			});
+			return;
+		}
+		// Every seller at the same time; one that fails does not hide the others.
+		frappe
+			.xcall("frappe_ecom.api.get_fetch_targets", {}, "GET")
+			.then((targets) => {
+				if (!targets.length) {
+					this.set_loading(false);
+					this.show_state("error", __("No sellers"), __("There is no seller you can fetch orders from."), true);
+					return;
+				}
+				return Promise.all(
+					targets.map((target) =>
+						call_one(method, { ...args, marketplace: target.marketplace, seller: target.seller }, target)
+					)
+				).then(done);
+			})
+			.catch((r) => {
 				this.set_loading(false);
 				this.show_state("error", __("Could not fetch orders"), error_text(r), true);
-			},
-		});
+			});
 	}
 
 	set_loading(loading) {
@@ -221,7 +285,11 @@ class MarketplaceOrders {
 		if (loading) {
 			this.$result.html(`
 				<div class="mo-card mo-loading">
-					<div class="mo-loading-title">${__("Fetching from {0}…", [label_of(this.marketplace)])}</div>
+					<div class="mo-loading-title">${
+						this.marketplace === "all"
+							? __("Fetching from every marketplace…")
+							: __("Fetching from {0}…", [label_of(this.marketplace)])
+					}</div>
 					${'<div class="mo-skeleton"></div>'.repeat(6)}
 				</div>
 			`);
@@ -247,49 +315,79 @@ class MarketplaceOrders {
 		`);
 	}
 
-	show_orders(data, args, elapsed_ms) {
-		const response = data.response || {};
-		const list = response.orders || (response.order ? [response.order] : []);
-		this.orders = list.map((order, index) => ({
+	// `results`: one { target: { marketplace, seller }, data | error } per
+	// seller asked (one, or every seller for "All").
+	show_orders(results, args, elapsed_ms) {
+		const fetched = results.filter((r) => r.data);
+		const failed = results.filter((r) => !r.data);
+		this.multi = args.marketplace === "all";
+		this.columns = this.multi ? 8 : 7;
+		// The request and raw answer are shown for a single fetch only.
+		this.data = !this.multi && fetched.length === 1 ? fetched[0].data : null;
+		const list = fetched.flatMap(({ target, data }) => {
+			const response = data.response || {};
+			const orders = response.orders || (response.order ? [response.order] : []);
+			return orders.map((order) => ({ order, marketplace: target.marketplace }));
+		});
+		this.orders = list.map(({ order, marketplace }, index) => ({
 			...from_summary(order),
+			marketplace,
 			raw: order.raw === undefined ? order : order.raw,
 			index,
 		}));
 		this.orders.sort((a, b) => (b.time || 0) - (a.time || 0));
 		this.shown = PAGE_SIZE;
-		this.data = data;
 
+		const failures = failed
+			.map((r) => notice("red", __("{0} failed", [r.target.seller || label_of(r.target.marketplace)]), r.error))
+			.join("");
+		const status_text = args.status ? shipment_label(args.status).toLowerCase() + " " : "";
 		if (!this.orders.length) {
-			const where = label_of(args.marketplace);
+			if (!fetched.length) {
+				this.show_state("error", __("Could not fetch orders"), failed.map((r) => r.error).join(" "), true);
+				return;
+			}
+			const where = this.multi ? __("No marketplace") : label_of(args.marketplace);
 			this.show_state(
 				"empty",
 				__("No orders found"),
 				args.order_id
 					? __("{0} has no order with the ID {1}.", [where, args.order_id])
-					: __("{0} has no orders placed between {1} and {2}.", [
+					: __("{0} has no {1}orders placed between {2} and {3}.", [
 							where,
+							status_text,
 							frappe.datetime.str_to_user(args.from_date),
 							frappe.datetime.str_to_user(args.to_date),
 					  ])
 			);
+			this.$result.prepend(failures);
 			this.$result.append(this.technical_html());
 			this.bind_result();
 			return;
 		}
 
-		const statuses = [...new Set(this.orders.map((o) => o.status).filter(Boolean))].sort();
+		const statuses = [...new Set(this.orders.map((o) => o.shipment).filter(Boolean))].sort();
 		const units = this.orders.reduce((sum, o) => sum + o.units, 0);
-		const sandbox = response.source === "sandbox";
+		const sandbox = fetched.some((r) => (r.data.response || {}).source === "sandbox");
+		const incomplete = fetched.filter((r) => (r.data.response || {}).complete === false);
+		const sources = [...new Set(fetched.map((r) => r.target.marketplace))];
 
 		this.$result.html(`
+			${failures}
 			${
 				sandbox
 					? notice("orange", __("Sandbox data"), __("These are the marketplace's mock orders. The requested dates are ignored."))
 					: ""
 			}
 			${
-				response.complete === false
-					? notice("red", __("Incomplete"), __("The marketplace had more orders than one fetch returns. Use a shorter date range to get the rest."))
+				incomplete.length
+					? notice(
+							"red",
+							__("Incomplete"),
+							__("{0} had more orders than one fetch returns. Use a shorter date range to get the rest.", [
+								incomplete.map((r) => label_of(r.target.marketplace)).join(", "),
+							])
+					  )
 					: ""
 			}
 			<div class="mo-tiles">
@@ -298,7 +396,7 @@ class MarketplaceOrders {
 				${tile(__("Order value"), totals_text(this.orders))}
 				${tile(
 					__("Source"),
-					`<span class="mo-dot mo-dot-${esc(args.marketplace)}"></span>${esc(label_of(args.marketplace))}
+					`${sources.map((m) => `<span class="mo-dot mo-dot-${esc(m)}"></span>${esc(label_of(m))}`).join(" ")}
 					 <span class="indicator-pill ${sandbox ? "orange" : "green"}">${sandbox ? __("Sandbox") : __("Live")}</span>`,
 					__("Fetched in {0}s", [(elapsed_ms / 1000).toFixed(1)])
 				)}
@@ -307,8 +405,8 @@ class MarketplaceOrders {
 				<div class="mo-toolbar">
 					<input type="text" class="form-control input-xs mo-search" placeholder="${__("Search order ID, customer, SKU or item")}">
 					<select class="form-control input-xs mo-status">
-						<option value="">${__("All statuses")}</option>
-						${statuses.map((s) => `<option value="${esc(s)}">${esc(pretty(s))}</option>`).join("")}
+						<option value="">${__("All shipment statuses")}</option>
+						${statuses.map((s) => `<option value="${esc(s)}">${esc(shipment_label(s))}</option>`).join("")}
 					</select>
 					<span class="mo-count"></span>
 				</div>
@@ -316,10 +414,12 @@ class MarketplaceOrders {
 					<table class="mo-table">
 						<thead>
 							<tr>
+								${this.multi ? `<th>${__("Marketplace")}</th>` : ""}
 								<th>${__("Order")}</th>
 								<th>${__("Placed")}</th>
 								<th>${__("Items")}</th>
 								<th>${__("Status")}</th>
+								<th>${__("Shipment")}</th>
 								<th class="mo-num">${__("Qty")}</th>
 								<th class="mo-num">${__("Total")}</th>
 								<th></th>
@@ -382,13 +482,16 @@ class MarketplaceOrders {
 		const query = (this.$result.find(".mo-search").val() || "").trim().toLowerCase();
 		const status = this.$result.find(".mo-status").val();
 		const matches = this.orders.filter(
-			(o) => (!status || o.status === status) && (!query || o.search.includes(query))
+			(o) => (!status || o.shipment === status) && (!query || o.search.includes(query))
 		);
 
 		this.$result.find(".mo-table > tbody").html(
 			matches.length
-				? matches.slice(0, this.shown).map(row_html).join("")
-				: `<tr><td colspan="7" class="mo-no-match">${__("No orders match this filter.")}</td></tr>`
+				? matches
+						.slice(0, this.shown)
+						.map((o) => row_html(o, this.multi))
+						.join("")
+				: `<tr><td colspan="${this.columns}" class="mo-no-match">${__("No orders match this filter.")}</td></tr>`
 		);
 		this.$result
 			.find(".mo-count")
@@ -416,14 +519,14 @@ class MarketplaceOrders {
 			return;
 		}
 		const order = this.orders.find((o) => o.index === Number($row.data("index")));
-		$row.after(`<tr class="mo-detail-row"><td colspan="7">${detail_html(order)}</td></tr>`);
+		$row.after(`<tr class="mo-detail-row"><td colspan="${this.columns}">${detail_html(order)}</td></tr>`);
 	}
 
 	// The request as the server sent it (secret already masked) and the full answer.
 	technical_html() {
 		// Only System Managers get the request part; the response is drawn
 		// when the section is opened (a large answer would freeze the tab).
-		if (!frappe.user.has_role("System Manager")) return "";
+		if (!frappe.user.has_role("System Manager") || !this.data) return "";
 		const request = this.data.request || {};
 		const lines = [`${request.method} ${request.url}`];
 		for (const [name, value] of Object.entries(request.headers || {})) {
@@ -449,7 +552,9 @@ class MarketplaceOrders {
 
 const esc = (value) => frappe.utils.escape_html(value == null ? "" : String(value));
 const label_of = (marketplace) =>
-	(MARKETPLACES.find((m) => m.value === marketplace) || { label: marketplace }).label;
+	marketplace === "all"
+		? __("All marketplaces")
+		: (MARKETPLACES.find((m) => m.value === marketplace) || { label: marketplace }).label;
 
 const STATE_ICONS = {
 	start: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></svg>',
@@ -470,11 +575,15 @@ function tile(label, value_html, hint) {
 	</div>`;
 }
 
-function row_html(order) {
+function row_html(order, multi) {
 	const first = order.items[0] || {};
 	const more = order.items.length - 1;
 	const sub = [first.sku, more > 0 ? __("+{0} more", [more]) : ""].filter(Boolean).join(" · ");
+	const marketplace = multi
+		? `<td class="mo-nowrap"><span class="mo-dot mo-dot-${esc(order.marketplace)}"></span>${esc(label_of(order.marketplace))}</td>`
+		: "";
 	return `<tr class="mo-row" data-index="${order.index}">
+		${marketplace}
 		<td>
 			<div class="mo-strong mo-mono">${esc(order.id || "—")}</div>
 			${order.customer ? `<div class="mo-sub">${esc(order.customer)}</div>` : ""}
@@ -488,6 +597,7 @@ function row_html(order) {
 			${sub ? `<div class="mo-sub mo-clip">${esc(sub)}</div>` : ""}
 		</td>
 		<td>${status_pill(order.status)}</td>
+		<td>${order.shipment ? status_pill(shipment_label(order.shipment)) : '<span class="mo-sub">—</span>'}</td>
 		<td class="mo-num">${order.units}</td>
 		<td class="mo-num mo-strong mo-nowrap">${esc(format_money(order.total))}</td>
 		<td class="mo-chevron"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg></td>
@@ -621,6 +731,22 @@ function format_datetime(value) {
 	return value ? [format_date(value), format_time(value)].filter(Boolean).join(", ") : "";
 }
 
+// One get_orders / get_order call; never rejects: { target, data } or
+// { target, error } (errors are shown in the page, not in a popup).
+function call_one(method, args, target) {
+	return new Promise((resolve) =>
+		frappe.call({
+			method,
+			type: "GET",
+			args,
+			silent: true,
+			callback: (r) =>
+				resolve(r.message ? { target, data: r.message } : { target, error: __("The server sent an empty answer.") }),
+			error: (r) => resolve({ target, error: error_text(r) }),
+		})
+	);
+}
+
 // The server's message for a failed call, as plain text.
 function error_text(r) {
 	try {
@@ -692,6 +818,7 @@ function from_summary(o) {
 		id: o.order_id,
 		date: o.ordered_at,
 		status: o.status,
+		shipment: o.shipment_status || "",
 		customer: o.customer_name || "",
 		items: (o.items || []).map((item) => ({
 			serial: item.serial_no,
@@ -716,6 +843,7 @@ function from_summary(o) {
 		})),
 		facts: [
 			[__("Status"), pretty(o.status)],
+			[__("Shipment"), o.shipment_status ? shipment_label(o.shipment_status) : ""],
 			[__("Customer"), o.customer_name],
 			[__("Phone"), o.phone],
 			[__("Address"), address],
